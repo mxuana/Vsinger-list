@@ -1,14 +1,21 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+import { singerHost, singerSlug } from '../shared/singerUrl.ts';
 import { SINGERS } from '../src/data/singers.ts';
 import { digest, hashPassword, randomKey } from '../worker/security.ts';
 
 const quote = (value) => "'" + value.replaceAll("'", "''") + "'";
-const slug = (id) => (id === 'koi' ? 'linsang' : id);
+function profiles(only) {
+  if (only === undefined) return SINGERS;
+  const match = SINGERS.find((s) => s.id === only);
+  if (!match) throw new Error('未知主播 ID');
+  return [match];
+}
 
-export function catalogSQL() {
+export function catalogSQL(only) {
   const sql = ['CREATE TABLE IF NOT EXISTS seed_parts (i INTEGER PRIMARY KEY, part BLOB NOT NULL);'];
-  for (const profile of SINGERS) {
+  for (const profile of profiles(only)) {
     sql.push('DELETE FROM seed_parts;');
     const data = Buffer.from(JSON.stringify(profile));
     for (let i = 0; i < data.length; i += 32000) {
@@ -19,7 +26,7 @@ export function catalogSQL() {
       'INSERT OR IGNORE INTO singers(id,slug,profile) SELECT ' +
         quote(profile.id) +
         ',' +
-        quote(slug(profile.id)) +
+        quote(singerSlug(profile.id)) +
         ",group_concat(part,'') FROM (SELECT part FROM seed_parts ORDER BY i);"
     );
   }
@@ -27,12 +34,14 @@ export function catalogSQL() {
   return sql.join('\n');
 }
 
-export async function accountsSQL(adminHost = 'vsinglist.top') {
+export async function accountsSQL(adminHost = 'vsinglist.top', only) {
   const sql = [],
     credentials = [];
-  for (const id of ['root', ...SINGERS.map((s) => s.id)]) {
+  const ids = profiles(only).map((s) => s.id);
+  if (only === undefined) ids.unshift('root');
+  for (const id of ids) {
     const admin = id === 'root';
-    const host = admin ? adminHost : slug(id) + '.vsinglist.top';
+    const host = admin ? adminHost : singerHost(id);
     const password = randomKey().slice(0, 24),
       entry = randomKey();
     const values = [
@@ -56,14 +65,19 @@ export async function accountsSQL(adminHost = 'vsinglist.top') {
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   mkdirSync('.wrangler', { recursive: true });
-  writeFileSync('.wrangler/catalog.sql', catalogSQL());
-  console.info(SINGERS.map((s) => s.name + ' ' + s.songs.length + ' 首').join(' · '));
-  if (process.argv.includes('--accounts')) {
+  const { values } = parseArgs({
+    options: { only: { type: 'string' }, accounts: { type: 'boolean' }, 'admin-host': { type: 'string' } },
+  });
+  const { only } = values;
+  const selected = profiles(only);
+  const suffix = only ? '-' + only : '';
+  writeFileSync(`.wrangler/catalog${suffix}.sql`, catalogSQL(only));
+  console.info(selected.map((s) => s.name + ' ' + s.songs.length + ' 首').join(' · '));
+  if (values.accounts) {
     if (!process.stdout.isTTY) throw new Error('请在本地交互终端生成账号，禁止重定向输出');
-    const hostArg = process.argv.find((a) => a.startsWith('--admin-host='));
-    const adminHost = hostArg ? hostArg.slice('--admin-host='.length).trim().toLowerCase() : 'moxy.vsinglist.top';
-    const { sql, credentials } = await accountsSQL(adminHost);
-    writeFileSync('.wrangler/accounts.sql', sql, { flag: 'wx', mode: 0o600 });
+    const adminHost = values['admin-host']?.trim().toLowerCase() ?? 'moxy.vsinglist.top';
+    const { sql, credentials } = await accountsSQL(adminHost, only);
+    writeFileSync(`.wrangler/accounts${suffix}.sql`, sql, { flag: 'wx', mode: 0o600 });
     console.info('仅首次导入的新账号生效，请立即安全保存。');
     for (const item of credentials) console.info(item.id, item.url, item.password);
   }

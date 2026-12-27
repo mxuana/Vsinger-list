@@ -1,4 +1,4 @@
-import { viewerUI, loginUI } from './ui';
+import { crimsonRoutesUI, viewerUI, loginUI } from './ui';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
@@ -40,8 +40,8 @@ const fixture = {
 };
 const mf = new Miniflare(convertV4MiniflareOptions({ ...fixture, d1Databases: ['DB'] }));
 const origin = 'https://vsinglist.top';
-const query = async (sql: string) => {
-  const db = await mf.getD1Database('DB');
+const query = async (sql: string, instance = mf) => {
+  const db = await instance.getD1Database('DB');
   return db.batch(
     sql
       .trim()
@@ -50,11 +50,11 @@ const query = async (sql: string) => {
   );
 };
 type Credential = { url: string; password: string; id: string };
-let root: Credential, moxy: Credential, koi: Credential;
+let root: Credential, moxy: Credential, koi: Credential, linsuyue: Credential;
 
-async function client(credential: Credential, url = credential.url) {
+async function client(credential: Credential, url = credential.url, instance = mf) {
   const { origin, pathname } = new URL(url);
-  const response = await mf.dispatchFetch(url);
+  const response = await instance.dispatchFetch(url);
   const html = await response.text();
   assert.equal(response.status, 200);
   assert.ok(html.includes('创作者工作台'));
@@ -69,7 +69,7 @@ async function client(credential: Credential, url = credential.url) {
   let csrf = html.match(/name="challenge" content="(\w+)"/)![1];
   let cookie = response.headers.get('set-cookie')!.split(';')[0];
   async function api(path: string, body?: object, headers: Record<string, string> = {}, host = origin) {
-    const res = await mf.dispatchFetch(host + '/api/' + path, {
+    const res = await instance.dispatchFetch(host + '/api/' + path, {
       method: body ? 'POST' : 'GET',
       headers: {
         Cookie: cookie,
@@ -108,7 +108,7 @@ before(async () => {
   assert.ok(seed.split('\n').every((line) => Buffer.byteLength(line) < 100000));
   await query(seed);
   const { credentials, sql } = await accountsSQL();
-  [root, moxy, koi] = credentials;
+  [root, moxy, koi, linsuyue] = credentials;
   for (const item of credentials) {
     assert.ok(!sql.includes(item.password));
     assert.ok(!sql.includes(new URL(item.url).pathname.slice(1)));
@@ -159,16 +159,50 @@ test('absent or empty D1 keeps viewer available', async () => {
   }
 });
 
-test('public catalog matches both source profiles and never exposes credentials', async () => {
+test('public catalog matches all source profiles and never exposes credentials', async () => {
   const result = await mf.dispatchFetch(origin + '/api/catalog');
   const data = (await result.json()) as any;
   assert.deepEqual(data.singers, JSON.parse(JSON.stringify(SINGERS)));
   assert.deepEqual(
     data.singers.map((s: any) => s.songs.length),
-    [192, 1004]
+    [192, 1004, 444]
   );
   assert.ok(JSON.stringify(data).includes('三Z-STUDIO/HOYO-MiX'));
   assert.deepEqual(await (await mf.dispatchFetch(origin + '/api/version')).json(), { version: data.version });
+});
+
+test('Crimson Shrine seed preserves song tiers, versions, credentials and host isolation', async () => {
+  const db = await mf.getD1Database('DB');
+  const state = () => db.prepare(`
+    SELECT s.id, s.profile, s.version, a.password_hash, e.digest, e.host
+    FROM singers s JOIN accounts a ON a.singer_id=s.id JOIN entry_keys e ON e.account_id=a.id
+    ORDER BY s.id`).all();
+  const previous = await state();
+  const delta = await accountsSQL(undefined, 'linsuyue');
+  assert.deepEqual(delta.credentials.map((c) => c.id), ['linsuyue']);
+  assert.throws(() => catalogSQL('unknown'));
+  const catalog = catalogSQL('linsuyue');
+  assert.doesNotMatch(catalog + delta.sql, /'moxy'|'koi'|'root'/);
+  await query(catalog);
+  await query(delta.sql);
+  assert.deepEqual((await state()).results, previous.results);
+  assert.equal(new URL(linsuyue.url).origin, 'https://linsuyue.vsinglist.top');
+  await viewer(linsuyue.url.replace('linsuyue.', 'moxy.'));
+  const c = await client(linsuyue);
+  await c.login();
+  const { profile, volume, slug } = (await c.api('me/profile?singerId=moxy')).data;
+  assert.equal(slug, 'linsuyue');
+  assert.equal(volume, 3);
+  assert.equal(profile.theme.seasonLabel, '赤月绯红 · Crimson Shrine');
+  const songs: typeof SINGERS[number]['songs'] = profile.songs;
+  assert.deepEqual(sortSongsByLength(songs), songs);
+  assert.deepEqual(['zh', 'ja', 'en'].map(lang => songs.filter(s => s.lang === lang).length), [409, 21, 14]);
+  assert.deepEqual(['SC ¥30', 'SC ¥50'].map(label => songs.filter(s => s.price?.label === label).length), [13, 14]);
+  assert.equal(songs.filter(s => s.price?.type === 'blindbox_heart').length, 417);
+  assert.equal(songs.filter(s => s.title === '赤伶').length, 2);
+  assert.equal(songs.filter(s => s.title === '放空').length, 1);
+  assert.equal(songs.some(s => s.isNew), false);
+  assert.equal((await c.api('me/profile', { profile, expectedVersion: 1 })).status, 200);
 });
 
 test('only exact hidden paths on the bound host return the editor, including localhost compatibility', async () => {
@@ -190,6 +224,7 @@ test('built login, singer workbench and themed admin switch run in DOM', async (
   await loginUI(mf, moxy);
   await loginUI(mf, root, true);
 });
+test('Crimson Shrine host and path stay isolated and canonical offline', crimsonRoutesUI);
 test('viewer cleans URLs, checks versions and retains search and filter state', viewerUI);
 
 test('Origin + CSRF required at login and on write, singer cannot access admin or change another singer', async () => {
@@ -315,7 +350,7 @@ test('admin publishes full 1004-song catalog, creates singer, resets password, r
   const admin = await client(root);
   await admin.login();
   const a = admin.api;
-  assert.equal((await a('admin/singers')).data.length, 2);
+  assert.equal((await a('admin/singers')).data.length, 3);
   const full = (await a('admin/singers/koi/profile')).data;
   assert.equal(
     (await a('admin/singers/koi/profile', { profile: full.profile, expectedVersion: 1 })).status,
@@ -328,7 +363,7 @@ test('admin publishes full 1004-song catalog, creates singer, resets password, r
   const created = (await c.api('me/profile')).data;
   assert.equal(created.profile.name, '测试新歌手');
   assert.equal(created.slug, newSinger.id);
-  assert.equal(created.volume, 3);
+  assert.equal(created.volume, 4);
   const reset = (await a(path + 'reset', {})).data;
   assert.equal((await c.api('me/profile')).status, 401);
   const d = await client({ ...newSinger, ...reset });
@@ -347,4 +382,72 @@ test('admin publishes full 1004-song catalog, creates singer, resets password, r
   await viewer(root.url);
   assert.equal((await a('admin/audit')).status, 401);
   await (await client({ ...root, ...own })).login();
+});
+
+test('admin deletes only the named singer atomically, preserves root and cannot delete the last singer', async () => {
+  const instance = new Miniflare(convertV4MiniflareOptions({ ...fixture, d1Databases: ['DB'] }));
+  try {
+    for (const migration of ['0001_init', '0002_retention'])
+      await query(readFileSync('migrations/' + migration + '.sql', 'utf8'), instance);
+    await query(catalogSQL(), instance);
+    // Root deliberately shares the host of a singer who will be deleted.
+    const { sql, credentials } = await accountsSQL('moxy.vsinglist.top');
+    await query(sql, instance);
+    const db = await instance.getD1Database('DB');
+    const connect = async (cred: Credential) => {
+      const c = await client(cred, cred.url, instance);
+      await c.login();
+      return c.api;
+    };
+    const admin = await connect(credentials[0]);
+    const rootState = () => db.prepare(`SELECT a.*, e.digest, e.host FROM accounts a
+      JOIN entry_keys e ON e.account_id=a.id WHERE a.id='root'`).first();
+    const rootBefore = await rootState();
+    assert.ok(rootBefore);
+    const name = '临时主播 Sky';
+    const temp = (await admin('admin/singers', { name })).data;
+    const own = await connect(temp);
+    const path = 'admin/singers/' + temp.id + '/delete';
+    const body = { confirmName: name };
+    assert.equal((await own(path, body)).status, 403);
+    assert.equal((await admin(path, body, { 'X-CSRF-Token': '' })).status, 403);
+    assert.equal((await admin(path, body, { Origin: 'https://other.example' })).status, 403);
+    assert.equal((await admin(path)).status, 404);
+    assert.equal((await admin('admin/singers/missing/delete', body)).status, 404);
+    for (const confirmName of [undefined, name.toLowerCase(), name + ' ', 42])
+      assert.equal((await admin(path, { confirmName })).status, 400);
+    assert.equal((await own('me/profile')).status, 200);
+    await db.prepare('INSERT INTO login_attempts VALUES(?,1,0)').bind(temp.id).run();
+    const linked = async () => {
+      const tables = ['sessions', 'entry_keys', 'login_attempts', 'accounts', 'singer_versions', 'singers'];
+      const columns = ['account_id', 'account_id', 'account_id', 'singer_id', 'singer_id', 'id'];
+      return Promise.all(tables.map((table, i) =>
+        db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${columns[i]}=?`).bind(temp.id).first('n')));
+    };
+    assert.deepEqual(await linked(), [1, 1, 1, 1, 1, 1]);
+    // A failure at the last statement must roll back even the account and audit changes.
+    await db.exec("CREATE TRIGGER fail_delete BEFORE DELETE ON singers BEGIN SELECT RAISE(ABORT,'test'); END;");
+    assert.equal((await admin(path, body)).status, 503);
+    await db.exec('DROP TRIGGER fail_delete');
+    assert.deepEqual(await linked(), [1, 1, 1, 1, 1, 1]);
+    assert.equal((await admin(path, body)).status, 200);
+    assert.deepEqual(await linked(), [0, 0, 0, 0, 0, 0]);
+    assert.equal((await own('me/profile')).status, 401);
+    assert.equal((await admin(path, body)).status, 404);
+    const logs = (await admin('admin/audit')).data.filter((r: any) => r.action === '删除主播');
+    assert.equal(logs.length, 1);
+    assert.equal(logs[0].actor, 'root');
+    assert.equal(logs[0].target, temp.id);
+
+    const remove = (s: typeof SINGERS[number]) => admin('admin/singers/' + s.id + '/delete', { confirmName: s.name });
+    assert.equal((await remove(SINGERS[0])).status, 200);
+    const lastTwo = await Promise.all(SINGERS.slice(1).map(remove));
+    assert.deepEqual(lastTwo.map(r => r.status).sort(), [200, 400]);
+    assert.equal(lastTwo.find(r => r.status === 400)!.data.error, '至少保留一位主播');
+    assert.equal((await admin('admin/singers')).data.length, 1);
+    assert.deepEqual(await rootState(), rootBefore);
+    await connect(credentials[0]);
+  } finally {
+    await instance.dispose();
+  }
 });

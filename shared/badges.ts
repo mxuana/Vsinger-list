@@ -23,7 +23,7 @@ export const BILI_BADGE_META: Record<
   blindbox_heart: {
     name: '心动盲盒',
     iconSrc: '/badges/blindbox_heart.png',
-    color: '#D95488',
+    color: '#963359',
     bgTint: 'rgba(217, 84, 136, 0.09)',
   },
   flower: {
@@ -47,7 +47,7 @@ export const BILI_BADGE_META: Record<
   sc: {
     name: 'SC',
     iconSrc: '/badges/sc.png',
-    color: '#C2742B',
+    color: '#844211',
     bgTint: 'rgba(194, 116, 43, 0.09)',
   },
   captain: {

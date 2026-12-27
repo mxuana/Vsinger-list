@@ -24,18 +24,16 @@ type FilterMode = BiliBadgeType | 'free' | 'new' | null;
 
 // Subdomain / path / query aliases -> singer.id
 const SINGER_ALIASES: Record<string, string> = {
-  moxy: 'moxy',
   suannai: 'moxy',
   yogurt: 'moxy',
-  koi: 'koi',
-  linsang: 'koi',
   linsangkoi: 'koi',
 };
 
 function resolveAlias(raw: string | null | undefined, validIds: string[]): string | null {
   if (!raw) return null;
   const key = raw.trim().toLowerCase();
-  if (validIds.includes(key)) return key;
+  const canonical = validIds.find((id) => key === id || key === singerSlug(id));
+  if (canonical) return canonical;
   const mapped = SINGER_ALIASES[key];
   if (mapped && validIds.includes(mapped)) return mapped;
   return null;
@@ -45,7 +43,7 @@ function resolveSingerFromLocation(validIds: string[]): {
   singerId: string | null;
   lockedByHost: boolean;
 } {
-  // 1. Dedicated subdomain (e.g. linsang.vsinglist.top -> koi, moxy.vsinglist.top -> moxy)
+  // Dedicated hosts (e.g. linsuyue.vsinglist.top) take priority over any path or query.
   const hostParts = window.location.hostname.toLowerCase().split('.');
   if (hostParts.length >= 3 || hostParts[1] === 'localhost') {
     const bySubdomain = resolveAlias(hostParts[0], validIds);
@@ -54,14 +52,14 @@ function resolveSingerFromLocation(validIds: string[]): {
     }
   }
 
-  // 2. Pathname (e.g. /linsang, /koi, /moxy)
+  // Pathname (e.g. /linsuyue, /linsang, /koi, /moxy)
   const firstSegment = window.location.pathname.replace(/^\/+|\/+$/g, '').split('/')[0];
   const byPath = resolveAlias(firstSegment, validIds);
   if (byPath) {
     return { singerId: byPath, lockedByHost: false };
   }
 
-  // 3. Query param or hash (e.g. ?singer=koi, #linsang)
+  // Query param or hash (e.g. ?singer=koi, #linsang)
   const params = new URLSearchParams(window.location.search);
   const byQuery = resolveAlias(params.get('singer'), validIds);
   if (byQuery) {
@@ -150,16 +148,16 @@ function SingerDirectory({
                       style={{ color: item.theme.accent }}
                     />
                   </div>
-                  <p className="mt-1 truncate text-[12.5px] text-[var(--text-secondary)]">
+                  <p className="mt-1 text-[12.5px] text-[var(--text-secondary)]">
                     {item.subtitle}
                   </p>
-                  <div className="mt-2 flex items-center gap-2 text-[11.5px] text-[var(--text-secondary)]">
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-[11.5px] text-[var(--text-secondary)]">
                     <span
                       className="inline-block h-1.5 w-1.5 rounded-full"
                       style={{ backgroundColor: item.theme.accent }}
                     />
                     <span className="font-mono-num">{item.songs.length} 首曲目</span>
-                    <span className="opacity-50">· /{slug}</span>
+                    <span className="whitespace-nowrap">· /{slug}</span>
                   </div>
                 </div>
               </motion.a>
@@ -224,7 +222,7 @@ export function App() {
       if (window.location.pathname !== '/' || window.location.search || window.location.hash) {
         window.history.replaceState(null, '', '/');
       }
-    } else if (window.location.search || window.location.hash) {
+    } else if (location.pathname !== `/${singerSlug(singer.id)}` || location.search || location.hash) {
       const slug = singerSlug(singer.id);
       window.history.replaceState(null, '', `/${slug}`);
     }
@@ -291,6 +289,7 @@ export function App() {
     [singer]
   );
 
+  const hasFreeSongs = useMemo(() => singer?.songs.some((song) => !song.price), [singer]);
   const activeSingerBadges = useMemo(() => {
     if (!singer) return [];
     const present = new Set(singer.songs.map((s) => s.price?.type).filter(Boolean));
@@ -375,6 +374,10 @@ export function App() {
   }
 
   const isLargeCatalog = filteredSongs.length > 260;
+  // Leave room for the badge in every cell of a fully tiered songbook.
+  const songGrid = hasFreeSongs
+    ? 'grid grid-cols-2 gap-x-4 gap-y-0.5 sm:grid-cols-3 sm:gap-x-5 lg:grid-cols-4 xl:grid-cols-5'
+    : 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,240px),1fr))] gap-x-4 gap-y-0.5 sm:gap-x-5';
 
   return (
     <div className="relative min-h-screen w-full transition-colors duration-[650ms]">
@@ -490,8 +493,9 @@ export function App() {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="搜歌名 / 歌手 / 风格"
-                className="min-w-0 w-full bg-transparent pl-2 text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:outline-none sm:w-40"
+                placeholder="搜歌"
+                aria-label="搜歌名、歌手或风格"
+                className="min-w-0 w-full bg-transparent pl-2 text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none sm:w-40"
               />
               {searchQuery && (
                 <button
@@ -563,19 +567,21 @@ export function App() {
             </motion.button>
           )}
 
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.95 }}
-            onClick={() => setActiveFilter(activeFilter === 'free' ? null : 'free')}
-            className="inline-flex shrink-0 cursor-pointer items-center rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-all sm:px-3 sm:text-[12px]"
-            style={{
-              backgroundColor: activeFilter === 'free' ? singer.theme.accent : 'rgba(35,40,52,0.045)',
-              color: activeFilter === 'free' ? '#FFFFFF' : 'var(--text-primary)',
-              opacity: activeFilter && activeFilter !== 'free' ? 0.45 : 1,
-            }}
-          >
-            免费可点
-          </motion.button>
+          {(hasFreeSongs || activeFilter === 'free') && (
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.95 }}
+              onClick={() => setActiveFilter(activeFilter === 'free' ? null : 'free')}
+              className="inline-flex shrink-0 cursor-pointer items-center rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-all sm:px-3 sm:text-[12px]"
+              style={{
+                backgroundColor: activeFilter === 'free' ? singer.theme.accent : 'rgba(35,40,52,0.045)',
+                color: activeFilter === 'free' ? '#FFFFFF' : 'var(--text-primary)',
+                opacity: activeFilter && activeFilter !== 'free' ? 0.45 : 1,
+              }}
+            >
+              免费可点
+            </motion.button>
+          )}
 
           {activeSingerBadges.map((type) => {
             const meta = BILI_BADGE_META[type];
@@ -593,7 +599,7 @@ export function App() {
                   boxShadow: selected
                     ? `inset 0 0 0 1.5px ${meta.color}`
                     : '0 1px 4px rgba(35,40,52,0.04)',
-                  opacity: activeFilter && !selected ? 0.45 : 1,
+                  fontWeight: selected ? 600 : 500,
                 }}
               >
                 <img
@@ -635,7 +641,7 @@ export function App() {
               没有找到匹配的曲目，换个关键词或重置筛选试试
             </motion.div>
           ) : viewMode === 'length' ? (
-            <div className="relative z-10 grid grid-cols-2 gap-x-4 gap-y-0.5 sm:grid-cols-3 sm:gap-x-5 lg:grid-cols-4 xl:grid-cols-5">
+            <div className={`relative z-10 ${songGrid}`}>
               {isLargeCatalog ? (
                 filteredSongs.map((song) => (
                   <SongRow
@@ -689,7 +695,7 @@ export function App() {
                       {songs.length} TRACKS
                     </span>
                   </div>
-                  <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 sm:grid-cols-3 sm:gap-x-5 lg:grid-cols-4 xl:grid-cols-5">
+                  <div className={songGrid}>
                     {songs.map((song) => (
                       <SongRow
                         key={song.id}
@@ -752,7 +758,7 @@ export function App() {
             <span className="rounded-full bg-black/[0.045] px-2 py-0.5 text-[11px] text-[var(--text-secondary)]">
               {hoveredSong.style}
             </span>
-            <span className="text-[11px] opacity-60">点击复制点歌</span>
+            <span className="text-[11px] text-[var(--text-secondary)]">点击复制点歌</span>
           </motion.div>
         )}
       </AnimatePresence>

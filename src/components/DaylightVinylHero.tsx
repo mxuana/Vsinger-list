@@ -335,7 +335,7 @@ export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({ singer, to
     setDiscHovered(false);
   };
 
-  const engravingText = `${singer.name.toUpperCase()} · DAYLIGHT RECORD · VOL.03 · `;
+  const engravingText = `${singer.name.toUpperCase()} · ${singer.englishTag} · `;
 
   return (
     <header
@@ -608,7 +608,7 @@ export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({ singer, to
                 '0 10px 32px rgba(98, 127, 206, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.85)',
             }}
           >
-            <div className="flex items-start gap-3 sm:items-center">
+            <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3">
               <div className="flex shrink-0 items-center gap-2 rounded-full bg-white/85 px-3 py-1 shadow-[0_2px_8px_rgba(35,40,52,0.04)]">
                 <MicroEqualizer
                   active={radioHovered || discHovered}
@@ -618,7 +618,7 @@ export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({ singer, to
                   {singer.radioLabel}
                 </span>
               </div>
-              <p className="text-[13px] leading-relaxed text-[#3B3F4D] sm:text-[13.5px]">
+              <p className="text-balance text-[13px] leading-relaxed text-[#3B3F4D] sm:text-[13.5px]">
                 {singer.announcement}
               </p>
             </div>
@@ -635,7 +635,7 @@ export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({ singer, to
                   singer.theme.ctaGradient || 'linear-gradient(90deg, #FF76A0 0%, #FB7299 100%)',
               }}
             >
-              <span>B站直播间</span>
+              <span>{singer.spaceUrl.startsWith('https://space.bilibili.com/') ? 'B站主页' : 'B站直播间'}</span>
               <ArrowUpRight className="h-3.5 w-3.5" />
             </motion.a>
           </motion.div>

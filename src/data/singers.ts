@@ -1,6 +1,7 @@
 import { PRESET_THEMES } from '../../shared/themes';
 import { SingerProfile, SongItem } from '../types';
 import { KOI_SONGS } from './koiSongs';
+import { LINSUYUE_SONGS } from './linsuyueSongs';
 
 type RawSong = [string, string, 'zh' | 'ja' | 'en', string?, SongItem['price']?, boolean?];
 
@@ -271,5 +272,21 @@ export const SINGERS: SingerProfile[] = [
     copyPrefix: '点歌 ',
     theme: PRESET_THEMES[1].theme,
     songs: KOI_SONGS,
+  },
+  {
+    id: 'linsuyue',
+    name: '林粟月sky',
+    englishTag: 'VOL. 03 · CRIMSON SHRINE',
+    avatar: '/avatars/linsuyue.jpg',
+    avatarFallbackText: '粟',
+    bio: '在遥远的遗迹呼唤你，愿歌声穿过灵镜',
+    subtitle: '赤月神社的智械精灵 · 流行 / 古风 / 日英翻唱',
+    uid: '3690982660901802',
+    spaceUrl: 'https://space.bilibili.com/3690982660901802',
+    radioLabel: '灵镜来信',
+    announcement: '普通点歌凭心动盲盒 1 个或人气票 150 张，首次亮牌送一首，舰长不限免费点唱。提督免 30 SC，总督免全部 SC。粉丝群 1091135509 · 网易云 木木西米月',
+    copyPrefix: '点歌 ',
+    theme: PRESET_THEMES[4].theme,
+    songs: LINSUYUE_SONGS,
   },
 ];

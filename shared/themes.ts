@@ -81,4 +81,24 @@ export const PRESET_THEMES: Array<{ id: string; name: string; theme: SingerTheme
       seasonLabel: '青瓷薄荷 · Celadon Mint',
     },
   },
+  {
+    id: 'crimson-shrine',
+    name: '赤月绯红',
+    theme: {
+      bgPage: '#FFF9F5',
+      accent: '#A12E3D',
+      accentSoft: 'rgba(161, 46, 61, 0.085)',
+      artistTint: '#694753',
+      causticColors: ['#F4B8B1', '#DADBEA', '#F7D9AA'],
+      noticeGradient: 'linear-gradient(108deg, #FFECE6, #FFF5E5 53%, #F4EFF6)',
+      noticeBorder: 'rgba(167, 60, 62, 0.28)',
+      discTint: 'radial-gradient(circle, #F5B0A8B8, #F6CF9E61 58%, transparent 72%)',
+      seasonLabel: '赤月绯红 · Crimson Shrine',
+      ambientEffect: 'sunlit',
+      ctaGradient: 'linear-gradient(98deg, #B43740, #912A40)',
+      eqColor: '#B43740',
+      discGradient:
+        'conic-gradient(from 32deg, #FFF6E1, #EDADA6 16%, #F8D9D3 27%, #D6D7E9 45%, #FFF2CD 60%, #ECA39F 77%, #F5DCDB 90%, #FFF6E1)',
+    },
+  },
 ];

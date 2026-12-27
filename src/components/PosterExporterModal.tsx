@@ -140,20 +140,20 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
     return (
       <div
         key={song.id}
-        className="flex h-[34px] items-center justify-between border-b border-black/[0.05] px-1"
+        className="flex min-h-[34px] items-center justify-between border-b border-black/[0.05] px-1"
       >
         <div className="flex min-w-0 flex-1 items-center gap-1.5 pr-1">
           <span
             className="h-[4.5px] w-[4.5px] shrink-0 rounded-full opacity-65"
             style={{ backgroundColor: dotColor }}
           />
-          <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
-            <span className="shrink-0 truncate text-[14px] font-medium text-[#232834]">
+          <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5">
+            <span className="wrap-anywhere text-[14px] font-medium text-[#232834]">
               {song.title}
             </span>
             {showArtist && song.artist && (
               <span
-                className="min-w-0 truncate text-[11px]"
+                className="min-w-0 wrap-anywhere text-[11px]"
                 style={{ color: singer.theme.artistTint }}
               >
                 {song.artist}

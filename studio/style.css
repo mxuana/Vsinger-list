@@ -46,7 +46,7 @@ main {
   isolation: isolate;
   --text: #1f2430;
   --muted: #525b6c;
-  --artist-ink: #566074;
+  --artist-ink: #484E60;
   --line: rgba(35, 40, 52, 0.08);
   --line-strong: rgba(35, 40, 52, 0.15);
 }
@@ -611,7 +611,7 @@ button:disabled {
   transition: background 0.16s, color 0.16s, opacity 0.16s, box-shadow 0.16s;
 }
 .filterChip.dim {
-  opacity: 0.78;
+  background: transparent;
 }
 .filterChip.active {
   background: var(--btn-accent);
@@ -761,7 +761,8 @@ button:disabled {
 .trackBody {
   display: flex;
   align-items: baseline;
-  gap: 6px;
+  flex-wrap: wrap;
+  column-gap: 6px;
   min-width: 0;
   flex: 1;
 }
@@ -769,11 +770,7 @@ button:disabled {
   font-size: 14.5px;
   font-weight: 500;
   color: var(--text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 72%;
-  flex-shrink: 0;
+  overflow-wrap: anywhere;
   transition: color 0.14s;
 }
 .trackName.full {
@@ -786,9 +783,7 @@ button:disabled {
 .trackArtist {
   font-size: 12px;
   color: var(--artist-ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   min-width: 0;
 }
 
@@ -977,6 +972,12 @@ label.field textarea:focus {
 textarea {
   resize: vertical;
 }
+.sheetGrid textarea {
+  field-sizing: content;
+  min-height: 2.9em;
+  max-height: 18em;
+  overflow-wrap: anywhere;
+}
 .formGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1062,6 +1063,7 @@ dialog {
   height: fit-content;
   max-height: 88dvh;
   overflow-y: auto;
+  overflow-wrap: anywhere;
   border: 1px solid var(--line);
   border-radius: 24px;
   background: rgba(255, 255, 255, 0.98);
@@ -1160,9 +1162,7 @@ dialog::backdrop {
   .mobileMeta {
     font-size: 11.5px;
     color: var(--artist-ink);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
     min-width: 0;
     flex: 1;
   }

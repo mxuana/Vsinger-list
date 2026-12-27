@@ -30,9 +30,7 @@ dialog.qr-share {
 .qr-share h2 {
   margin: 4px 0 0;
   font: 600 20px/1.5 'Noto Serif SC', serif;
-  text-overflow: ellipsis;
-  overflow: hidden;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .qr-share button, .qr-share a {
   cursor: pointer;

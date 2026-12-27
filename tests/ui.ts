@@ -48,6 +48,10 @@ export async function loginUI(mf: any, credential: { url: string; password: stri
       select.dispatchEvent(new Event('change', { bubbles: true }));
       await until(() => document.querySelector('h1')?.textContent === '霖桑koi', 'switch singer');
       assert.equal(document.querySelector('main')!.style.getPropertyValue('--accent'), '#3B5E91');
+      select.value = 'linsuyue';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      await until(() => document.querySelector('h1')?.textContent === '林粟月sky', 'switch to Crimson Shrine');
+      assert.equal(document.querySelector('main')!.style.getPropertyValue('--accent'), '#A12E3D');
     } else {
       const button = (text: string, root: ParentNode = document) =>
         Array.from(root.querySelectorAll('button')).find((b: any) => b.textContent === text)!;
@@ -75,8 +79,34 @@ export async function loginUI(mf: any, credential: { url: string; password: stri
   }
 }
 
+function viewerScript() {
+  const script = readdirSync('dist/assets').find((s) => /^index-.*\.js$/.test(s))!;
+  return readFileSync('dist/assets/' + script, 'utf8');
+}
+
+export async function crimsonRoutesUI() {
+  for (const [url, expected] of [
+    ['https://linsuyue.vsinglist.top/moxy?singer=koi#koi', 'https://linsuyue.vsinglist.top/'],
+    ['https://vsinglist.top/linsuyue/extra?singer=moxy#koi', 'https://vsinglist.top/linsuyue'],
+  ]) {
+    const dom = new JSDOM('<div id="root"></div>', { url, runScripts: 'outside-only', pretendToBeVisual: true });
+    const w = dom.window;
+    w.HTMLCanvasElement.prototype.getContext = () => null;
+    w.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {} });
+    w.fetch = async () => Response.json({ version: '', singers: [] });
+    try {
+      w.eval(viewerScript());
+      await until(() => w.location.href === expected, 'clean Crimson Shrine URL');
+      assert.equal(w.document.title, '林粟月sky · 专属歌单');
+      assert.equal(w.document.querySelectorAll('[data-song-id^="linsuyue-"]').length, 444);
+      assert.equal(w.document.querySelectorAll('[data-song-id]').length, 444);
+    } finally {
+      w.close();
+    }
+  }
+}
+
 export async function viewerUI() {
-  const script = readdirSync('dist/assets').find((s) => s.endsWith('.js'))!;
   const dom = new JSDOM('<div id="root"></div>', {
     url: 'https://moxy.vsinglist.top/xxx?singer=koi',
     runScripts: 'outside-only',
@@ -107,7 +137,7 @@ export async function viewerUI() {
     return Response.json({ version, singers: [profile] });
   };
   try {
-    w.eval(readFileSync('dist/assets/' + script, 'utf8'));
+    w.eval(viewerScript());
     await until(() => d.title.includes('版本1'), 'viewer fetched catalog');
     assert.equal(w.location.href, 'https://moxy.vsinglist.top/');
     const input = d.querySelector('input')!;

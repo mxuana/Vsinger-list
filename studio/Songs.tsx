@@ -131,7 +131,9 @@ function SongForm({
             label:
               badge === 'sc'
                 ? 'SC ¥' + Number(value('amount'))
-                : BILI_BADGE_META[badge as BiliBadgeType].name,
+                : edit?.price?.type === badge && edit.price.label
+                  ? edit.price.label
+                  : BILI_BADGE_META[badge as BiliBadgeType].name,
           }
         : undefined;
     if (value('new') !== 'keep') patch.isNew = value('new') === 'yes';
@@ -396,6 +398,7 @@ export function Songs({
   const scrollOnPageRef = useRef(false);
 
   const newCount = useMemo(() => songs.filter((s) => s.isNew).length, [songs]);
+  const hasFreeSongs = useMemo(() => songs.some((song) => !song.price), [songs]);
   const activeBadges = useMemo(() => {
     const present = new Set(songs.map((s) => s.price?.type).filter(Boolean));
     return ALL_BADGE_TYPES.filter((t) => present.has(t));
@@ -408,11 +411,12 @@ export function Songs({
 
   // Auto-clear stale filters if songs changed and filter no longer matches any badge/style
   useEffect(() => {
-    if (filter === 'new' && newCount === 0) setFilter('');
+    if (filter === 'free' && !hasFreeSongs) setFilter('');
+    else if (filter === 'new' && newCount === 0) setFilter('');
     else if (filter && filter !== 'free' && filter !== 'new' && !activeBadges.includes(filter as BiliBadgeType)) {
       setFilter('');
     }
-  }, [filter, newCount, activeBadges]);
+  }, [filter, newCount, activeBadges, hasFreeSongs]);
 
   useEffect(() => {
     if (styleFilter && !styleCounts.some(([st]) => st === styleFilter)) setStyleFilter('');
@@ -733,16 +737,18 @@ export function Songs({
               <span>{newCount}</span>
             </button>
           )}
-          <button
-            type="button"
-            className={'filterChip' + (filter === 'free' ? ' active' : filter ? ' dim' : '')}
-            onClick={() => {
-              setFilter(filter === 'free' ? '' : 'free');
-              setPage(1);
-            }}
-          >
-            免费可点
-          </button>
+          {hasFreeSongs && (
+            <button
+              type="button"
+              className={'filterChip' + (filter === 'free' ? ' active' : filter ? ' dim' : '')}
+              onClick={() => {
+                setFilter(filter === 'free' ? '' : 'free');
+                setPage(1);
+              }}
+            >
+              免费可点
+            </button>
+          )}
           {activeBadges.map((t) => {
             const meta = BILI_BADGE_META[t];
             const active = filter === t;

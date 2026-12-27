@@ -15,6 +15,7 @@ interface Body {
   password: string;
   oldPassword: string;
   name: string;
+  confirmName?: string;
   profile: SingerProfile;
   expectedVersion: number;
   version: number;
@@ -34,6 +35,32 @@ async function catalog(db: D1Database | undefined, full: boolean) {
       headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
     }
   );
+}
+
+async function deleteSinger(c: Context, user: Session, id: string, confirmName: unknown) {
+  const { sql, db } = c;
+  // Re-evaluate both guards inside the same D1 transaction as every delete.
+  // A concurrent rename or another deletion can therefore only cause a no-op.
+  const target = `SELECT id FROM singers WHERE id=? AND json_extract(profile,'$.name')=?
+    AND EXISTS (SELECT 1 FROM singers WHERE id<>?)`;
+  const args = [id, typeof confirmName === 'string' ? confirmName : null, id] as const;
+  const account = `SELECT id FROM accounts WHERE role='singer' AND singer_id=(${target})`;
+  const results = await db.batch<{ total: number }>([
+    sql(`SELECT (SELECT count(*) FROM singers) AS total FROM singers WHERE id=?`, id),
+    sql(`DELETE FROM sessions WHERE account_id=(${account})`, ...args),
+    sql(`DELETE FROM login_attempts WHERE account_id=(${account})`, ...args),
+    sql(`DELETE FROM entry_keys WHERE account_id=(${account})`, ...args),
+    sql(`DELETE FROM accounts WHERE role='singer' AND singer_id=(${target})`, ...args),
+    sql(`DELETE FROM singer_versions WHERE singer_id=(${target})`, ...args),
+    sql(`INSERT INTO audit_logs(actor,action,target) SELECT ?,'删除主播',? WHERE EXISTS (${target})`,
+      user.id, id, ...args),
+    sql(`DELETE FROM singers WHERE id=(${target})`, ...args),
+  ]);
+  const row = results[0].results[0];
+  check(row, '主播不存在', 404);
+  check(row.total > 1, '至少保留一位主播');
+  check(results.at(-1)?.meta.changes === 1, '主播名称不匹配，请输入当前已发布的完整名称');
+  return json({ ok: true });
 }
 
 async function accounts(c: Context, user: Session, path: string, write: boolean, body: Body) {
@@ -201,6 +228,8 @@ async function api(request: Request, c: Context, path: string) {
   if (write && path === '/api/password') return c.changePassword(user, body.oldPassword, body.password);
   if (path.startsWith('/api/admin/')) {
     check(user.role === 'admin', '没有访问权限', 403);
+    const deletion = /^\/api\/admin\/singers\/([\w-]+)\/delete$/.exec(path);
+    if (write && deletion) return deleteSinger(c, user, deletion[1], body.confirmName);
     const result = await accounts(c, user, path, write, body);
     if (result) return result;
     const match = /^\/api\/admin\/singers\/([\w-]+)\/(.+)$/.exec(path);

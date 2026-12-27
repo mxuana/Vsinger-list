@@ -18,13 +18,15 @@ function tint(a: string, b: string, t: number) {
 function palette(theme: SingerTheme) {
   const { accent, causticColors: washes, bgPage } = theme;
   const rain = theme.ambientEffect === 'rain';
+  const crimson = accent === '#A12E3D';
   const [title, label] = theme.seasonLabel.split(' · ');
   // Preserve the two original print palettes. Derive other inks from the
   // theme against a dark base, independent of the brightness of the photo.
   const inks = accent === '#627FCE' ? ['#283E75', '#4758A2', '#79528A', '#205B84']
     : accent === '#3B5E91' ? ['#142D57', '#215987', '#414789', '#22466C']
+    : crimson ? ['#492031', '#792739', '#612B48', '#702E32']
     : [bgPage, ...washes].map((color, i) => tint(tint(accent, color, i * .075), '#10162e', [.57, .37, .46, .51][i]));
-  return { accent, washes, rain, inks, bgPage,
+  return { accent, washes, rain, crimson, inks, bgPage,
     title: rain ? '梅雨蓝调' : title,
     label: rain ? 'OVERCAST RAINY BLUE' : accent === '#627FCE' ? 'DAYLIGHT RECORD' : (label || 'Daylight Record').toUpperCase(),
     dark: rain ? '#193356' : accent === '#627FCE' ? '#293A66' : inks[0],
@@ -97,6 +99,8 @@ function crop(photo: ImageBitmap, src: string | undefined, field: boolean, color
   const side = Math.min(width, height);
   const [x, y, s] = src === '/avatars/koi.png' && width === 1000 && height === 1000
     ? (field ? [111, 263, 754] : [213, 339, 556])
+    : src === '/avatars/linsuyue.jpg' && width === 258 && height === 258
+      ? (field ? [0, 0, 225] : [24, 18, 170])
     : src === '/avatars/moxy.jpg' && width === 314 && height === 314
       ? (field ? [-3, 8, 315] : [-4, 18, 310])
       : [(width - side) / 2, (height - side) * .32, side];
@@ -310,7 +314,7 @@ function stock(c: Ctx, p: Palette, volume: number) {
 function record(p: Palette, face: HTMLCanvasElement) {
   const r = 248, n = r * 2, c = surface(n);
   const disc = c.createImageData(n, n);
-  const base = p.rain ? [16, 30, 57] : [38, 43, 77];
+  const base = p.rain ? [16, 30, 57] : p.crimson ? [68, 23, 38] : [38, 43, 77];
   for (let y = 0, i = 0; y < n; y++) for (let x = 0; x < n; x++, i += 4) {
     const dx = x - r + .5, dy = y - r + .5, dist = Math.hypot(dx, dy);
     if (dist > r) continue;
@@ -343,6 +347,13 @@ function ornaments(c: Ctx, p: Palette, volume: number) {
     c.lineTo(a, b);
     c.stroke();
   };
+  if (p.crimson) {
+    // A thin gold mirror rim and a crescent behind the record.
+    circle(c, 840, 195, 158, '#D2545344');
+    circle(c, 856, 184, 148, '#FFF4DE');
+    circle(c, 840, 195, 161, '#BB854F99', 2);
+    spark(c, 704, 253, 17, gold);
+  }
   for (let j = 0; j < 6; j++) circle(c, 840, 195, 172 + 13 * j, '#ffffff' + (140 - 12 * j).toString(16), 1);
   for (const band of [0, 1]) for (let j = 0; j < 11; j++) {
     c.beginPath();

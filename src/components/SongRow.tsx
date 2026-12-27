@@ -77,11 +77,10 @@ export const SongRow: React.FC<SongRowProps> = React.memo(
             }}
           />
 
-          <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
+          <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5">
             <span
-              className="shrink-0 truncate text-[15px] font-medium tracking-[0.01em] transition-colors duration-150"
+              className="wrap-anywhere text-[15px] font-medium tracking-[0.01em] transition-colors duration-150"
               style={{
-                maxWidth: song.artist ? '72%' : '100%',
                 color: isHovered || isHighlighted ? accent : 'var(--text-primary)',
               }}
             >
@@ -90,11 +89,8 @@ export const SongRow: React.FC<SongRowProps> = React.memo(
 
             {song.artist && (
               <span
-                className="min-w-0 truncate text-[12px] font-normal transition-opacity duration-150"
-                style={{
-                  color: artistTint,
-                  opacity: isHovered ? 0.94 : 0.68,
-                }}
+                className="min-w-0 wrap-anywhere text-[12px] font-normal"
+                style={{ color: artistTint }}
               >
                 {song.artist}
               </span>
@@ -177,7 +173,7 @@ export const SongRow: React.FC<SongRowProps> = React.memo(
           onClick={() => onSelect(song)}
           onPointerEnter={() => onHover(song.id)}
           onPointerLeave={() => onHover(null)}
-          className="song-cell-opt group relative flex h-[40px] w-full cursor-pointer items-center justify-between rounded-xl px-2.5 text-left outline-none select-none transition-colors duration-150 active:scale-[0.985]"
+          className="song-cell-opt group relative flex min-h-[40px] w-full py-1 cursor-pointer items-center justify-between rounded-xl px-2.5 text-left outline-none select-none transition-colors duration-150 active:scale-[0.985]"
           style={{
             backgroundColor: isHighlighted ? `${accent}20` : isHovered ? accentSoft : 'transparent',
             boxShadow: isHighlighted ? `inset 0 0 0 1.5px ${accent}66` : 'none',
@@ -205,7 +201,7 @@ export const SongRow: React.FC<SongRowProps> = React.memo(
         onClick={() => onSelect(song)}
         onPointerEnter={() => onHover(song.id)}
         onPointerLeave={() => onHover(null)}
-        className="group relative flex h-[40px] w-full cursor-pointer items-center justify-between rounded-xl px-2.5 text-left outline-none select-none"
+        className="group relative flex min-h-[40px] w-full py-1 cursor-pointer items-center justify-between rounded-xl px-2.5 text-left outline-none select-none"
       >
         {innerContent}
       </motion.button>

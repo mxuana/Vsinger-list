@@ -4,7 +4,7 @@
 
 ## 首次上线
 
-1. 确认 Cloudflare 已登录。让 `vsinglist.top`、`moxy.vsinglist.top`、`linsang.vsinglist.top` 通过 HTTPS 指向同一个 Worker。若要自动接入新增歌手，还需配置代理通配 DNS 记录和 Worker 路由 `*.vsinglist.top/*`，先检查是否会影响已有子域名。工作台只分配别名，不修改 DNS。避免缓存 HTML、API 或记录完整入口路径。
+1. 确认 Cloudflare 已登录。让 `vsinglist.top`、`moxy.vsinglist.top`、`linsang.vsinglist.top`、`linsuyue.vsinglist.top` 通过 HTTPS 指向同一个 Worker。若要自动接入新增歌手，还需配置代理通配 DNS 记录和 Worker 路由 `*.vsinglist.top/*`，先检查是否会影响已有子域名。工作台只分配别名，不修改 DNS。避免缓存 HTML、API 或记录完整入口路径。
 2. 创建数据库。
 
 ```sh
@@ -20,7 +20,7 @@ pnpm exec wrangler d1 migrations apply DB --remote
 pnpm run bootstrap --accounts
 ```
 
-4. 立即将终端显示的三组链接与密码保存到密码管理器。默认总管理员 `root` 挂载在 `moxy.vsinglist.top` 下的独立隐藏路径（避免冲突仍占用主域名的旧站，如需改到其他已绑定域名可传 `--admin-host=xxx.vsinglist.top`），`moxy` 和 `koi` 分别用 `moxy.vsinglist.top` 和 `linsang.vsinglist.top`。不要重定向输出、录屏或在 CI 生成凭据。两个 SQL 文件均位于被忽略的 `.wrangler/` 下，账号 SQL 只含哈希及账号、域名信息。
+4. 立即将终端显示的四组链接与密码保存到密码管理器。默认总管理员 `root` 挂载在 `moxy.vsinglist.top` 下的独立隐藏路径（避免冲突仍占用主域名的旧站，如需改到其他已绑定域名可传 `--admin-host=xxx.vsinglist.top`），`moxy`、`koi`、`linsuyue` 分别用 `moxy.vsinglist.top`、`linsang.vsinglist.top`、`linsuyue.vsinglist.top`。不要重定向输出、录屏或在 CI 生成凭据。两个 SQL 文件均位于被忽略的 `.wrangler/` 下，账号 SQL 只含哈希及账号、域名信息。
 
 ```sh
 pnpm exec wrangler d1 execute DB --remote --file .wrangler/catalog.sql
@@ -28,7 +28,32 @@ pnpm exec wrangler d1 execute DB --remote --file .wrangler/accounts.sql
 npx wrangler deploy
 ```
 
-5. 确认观众页和三个入口正常后，清理本地账号 SQL，首次登录修改密码。管理员重置密码、轮换入口均撤销目标账号全部会话，轮换本人入口后请保存新链接并重新登录。会话有效期 12 小时。连续失败 5 次后冷却 30 秒，后续失败时间翻倍，上限 64 分钟。
+5. 确认观众页和四个入口正常后，清理本地账号 SQL，首次登录修改密码。管理员重置密码、轮换入口均撤销目标账号全部会话，轮换本人入口后请保存新链接并重新登录。会话有效期 12 小时。连续失败 5 次后冷却 30 秒，后续失败时间翻倍，上限 64 分钟。
+
+## 已有数据库仅增量接入林粟月sky
+
+已完成现有迁移时无需重建数据库。先确认 `linsuyue.vsinglist.top` 的 HTTPS 与 Worker 路由，核实数据库内没有同名或占用该 slug 的其他主播。以下命令仅在正式上线时使用。
+
+```sh
+pnpm test
+pnpm run bootstrap --only=linsuyue --accounts
+```
+
+在本地交互终端安全保存唯一一组新凭据。两个专用文件只包含林粟月sky 的种子数据，账号入口绑定 `linsuyue.vsinglist.top`。先更新 Worker 以支持第五套主题，再依次导入歌单和账号。
+
+```sh
+pnpm exec wrangler deploy
+pnpm exec wrangler d1 execute DB --remote --file .wrangler/catalog-linsuyue.sql
+pnpm exec wrangler d1 execute DB --remote --file .wrangler/accounts-linsuyue.sql
+```
+
+歌单、账号和入口均使用 `INSERT OR IGNORE`。重试时沿用原文件，重新生成的密码和链接对已存在的账号无效。核对观众页、工作台及已有主播的入口后，清理账号 SQL 并首次改密。
+
+## 删除主播
+
+总管理员在「总管理员 → 危险操作区」选择「删除当前主播」，核对域名并输入已发布的完整主播名。此操作永久移除该主播的 D1 歌单、历史、账号、入口和会话，保留管理员及审计记录。至少保留一位主播。删除不会自动解绑 Cloudflare 域名。移除子域名前请核实管理员入口是否共用该域名，尤其是默认挂载管理员入口的 `moxy.vsinglist.top`。
+
+若删除的是内置主播，还需从静态种子和资源中移除对应资料后重新构建发布，否则离线回退仍可显示内置歌单，全量初始化也会重新添加该主播。日常增量导入请用 `--only=主播ID`。
 
 ## 维护与验证
 

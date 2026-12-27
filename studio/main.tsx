@@ -151,7 +151,9 @@ function Details({ profile, update }: { profile: SingerProfile; update: (value: 
     return (
       <label className="field" key={key}>
         {label}
-        {multiline ? <textarea rows={3} {...props} /> : <input {...props} />}
+        {multiline || key === 'subtitle' || key === 'spaceUrl' ? (
+          <textarea rows={multiline ? 3 : 1} {...props} />
+        ) : <input {...props} />}
       </label>
     );
   };
@@ -221,6 +223,8 @@ function App() {
   const [copiedSecret, setCopiedSecret] = useState('');
   const [moreOpen, setMoreOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Singer>();
+  const [confirmName, setConfirmName] = useState('');
   const [dockHeight, setDockHeight] = useState(0);
 
   const busyRef = useRef(false);
@@ -372,6 +376,30 @@ function App() {
       show(result);
       if (result.id) setSingers(await api('admin/singers'));
       if (!own) setEvents(await api('admin/audit'));
+    });
+  }
+
+  function deleteSinger(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!admin || !deleteTarget || singers.length <= 1 || confirmName !== deleteTarget.name) return;
+    void run(async () => {
+      try {
+        await api(base(deleteTarget.id) + 'delete', { confirmName });
+      } finally {
+        setDeleteTarget(undefined);
+      }
+      setDirty(false);
+      undoRef.current = null;
+      try {
+        const remaining = await api<Singer[]>('admin/singers');
+        setSingers(remaining);
+        await load(remaining[0].id);
+      } catch {
+        // Never let a failed refresh leave the deleted profile editable.
+        location.reload();
+        return;
+      }
+      notify('已删除「' + deleteTarget.name + '」。请保留管理员入口使用的域名。');
     });
   }
 
@@ -616,7 +644,7 @@ function App() {
               </section>
             )}
 
-            {page === 4 && (
+            {admin && page === 4 && (
               <div className="sheetGrid">
                 <section className="sheet">
                   <h2>当前主播账号 · {profile.name}</h2>
@@ -651,7 +679,7 @@ function App() {
                     <label className="field" style={{ flex: '1 1 220px' }}>
                       <input
                         aria-label="新主播名称"
-                        placeholder="输入新主播名称，创建独立歌单与隐藏入口"
+                        placeholder="输入新主播名称"
                         required
                         maxLength={60}
                         name="name"
@@ -659,6 +687,29 @@ function App() {
                     </label>
                     <button className="btn primary">新增主播并生成入口</button>
                   </form>
+                </section>
+
+                <section className="sheet dangerZone">
+                  <h3 className="row" style={{ gap: 6 }}>
+                    <AlertTriangle />
+                    <span>危险操作区 · 主播数据</span>
+                  </h3>
+                  <p>
+                    {singers.length <= 1
+                      ? '至少保留一位主播。'
+                      : '将永久删除当前主播的歌单、历史快照和账号，所有登录会话及入口立即失效。'}
+                  </p>
+                  <button
+                    type="button"
+                    className="btn danger sm"
+                    disabled={busy || singers.length <= 1}
+                    onClick={() => {
+                      setConfirmName('');
+                      setDeleteTarget(singers.find((s) => s.id === profile.id));
+                    }}
+                  >
+                    删除当前主播
+                  </button>
                 </section>
 
                 <section className="sheet dangerZone">
@@ -743,6 +794,36 @@ function App() {
         </div>
       )}
 
+      {admin && deleteTarget && (
+        <Modal title="删除当前主播" locked={busy} close={() => setDeleteTarget(undefined)}>
+          <form className="stack" onSubmit={deleteSinger}>
+            <p>
+              即将永久删除「{deleteTarget.name}」的歌单、全部快照及主播账号，无法撤销。管理员入口不受影响。
+              {dirty && '未发布的草稿也将丢失。'}
+            </p>
+            <strong>{deleteTarget.slug}.vsinglist.top</strong>
+            <label className="field">
+              请输入已发布的完整主播名「{deleteTarget.name}」确认
+              <input
+                required
+                name="confirmName"
+                autoComplete="off"
+                maxLength={60}
+                value={confirmName}
+                onChange={(e) => setConfirmName(e.target.value)}
+              />
+            </label>
+            <div className="modalFoot">
+              <button type="button" className="btn" disabled={busy} onClick={() => setDeleteTarget(undefined)}>
+                取消
+              </button>
+              <button className="btn danger" disabled={busy || confirmName !== deleteTarget.name}>
+                确认永久删除
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
       {qrOpen && profile && (
         <QrShareModal
           singer={profile}
