@@ -20,7 +20,7 @@ pnpm exec wrangler d1 migrations apply DB --remote
 pnpm run bootstrap --accounts
 ```
 
-4. 立即将终端显示的三组链接与密码保存到密码管理器。总管理员 `root` 用主域名，`moxy` 和 `koi` 分别用 moxy 和 linsang 子域名。不要重定向输出、录屏或在 CI 生成凭据。两个 SQL 文件均位于被忽略的 `.wrangler/` 下，账号 SQL 只含哈希及账号、域名信息。
+4. 立即将终端显示的三组链接与密码保存到密码管理器。默认总管理员 `root` 挂载在 `moxy.vsinglist.top` 下的独立隐藏路径（避免冲突仍占用主域名的旧站，如需改到其他已绑定域名可传 `--admin-host=xxx.vsinglist.top`），`moxy` 和 `koi` 分别用 `moxy.vsinglist.top` 和 `linsang.vsinglist.top`。不要重定向输出、录屏或在 CI 生成凭据。两个 SQL 文件均位于被忽略的 `.wrangler/` 下，账号 SQL 只含哈希及账号、域名信息。
 
 ```sh
 pnpm exec wrangler d1 execute DB --remote --file .wrangler/catalog.sql

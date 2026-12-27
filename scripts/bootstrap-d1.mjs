@@ -27,12 +27,12 @@ export function catalogSQL() {
   return sql.join('\n');
 }
 
-export async function accountsSQL() {
+export async function accountsSQL(adminHost = 'vsinglist.top') {
   const sql = [],
     credentials = [];
   for (const id of ['root', ...SINGERS.map((s) => s.id)]) {
     const admin = id === 'root';
-    const host = (admin ? '' : slug(id) + '.') + 'vsinglist.top';
+    const host = admin ? adminHost : slug(id) + '.vsinglist.top';
     const password = randomKey().slice(0, 24),
       entry = randomKey();
     const values = [
@@ -60,7 +60,9 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   console.info(SINGERS.map((s) => s.name + ' ' + s.songs.length + ' 首').join(' · '));
   if (process.argv.includes('--accounts')) {
     if (!process.stdout.isTTY) throw new Error('请在本地交互终端生成账号，禁止重定向输出');
-    const { sql, credentials } = await accountsSQL();
+    const hostArg = process.argv.find((a) => a.startsWith('--admin-host='));
+    const adminHost = hostArg ? hostArg.slice('--admin-host='.length).trim().toLowerCase() : 'moxy.vsinglist.top';
+    const { sql, credentials } = await accountsSQL(adminHost);
     writeFileSync('.wrangler/accounts.sql', sql, { flag: 'wx', mode: 0o600 });
     console.info('仅首次导入的新账号生效，请立即安全保存。');
     for (const item of credentials) console.info(item.id, item.url, item.password);

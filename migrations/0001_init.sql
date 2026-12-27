@@ -38,7 +38,7 @@ CREATE INDEX sessions_expiry ON sessions(expires);
 CREATE TABLE entry_keys (
   digest TEXT PRIMARY KEY,
   account_id TEXT UNIQUE NOT NULL REFERENCES accounts(id),
-  host TEXT UNIQUE NOT NULL
+  host TEXT NOT NULL
 );
 
 CREATE TABLE login_attempts (
