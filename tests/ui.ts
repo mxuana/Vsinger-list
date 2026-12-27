@@ -369,6 +369,21 @@ export async function newFeaturesUI() {
     Array.from(d.querySelectorAll('button')).find((b) => b.textContent === '知道了')!.click();
     await until(() => !d.body.textContent?.includes('又添了 1 首新曲'), 'dismissed recent notice');
     assert.ok(w.localStorage.getItem('daylight:seen:moxy')?.includes('new-3'));
+
+    // Random pick modal opens, supports skip-to-reveal and copies command
+    const pickBtn = Array.from(d.querySelectorAll('button')).find((b) => b.textContent?.includes('随机一首'))!;
+    pickBtn.click();
+    await until(() => d.querySelector('[role="dialog"][aria-label="随机点歌"]'), 'open random modal');
+    const skipBtn = Array.from(d.querySelectorAll('button')).find((b) => b.textContent?.includes('直接揭晓'));
+    if (skipBtn) skipBtn.click();
+    await until(() => d.body.textContent?.includes('本次抽中'), 'random pick revealed');
+    const copyWinnerBtn = Array.from(d.querySelectorAll('[role="dialog"] button')).find((b) =>
+      b.textContent?.startsWith('复制「点歌 ')
+    )!;
+    copyWinnerBtn.click();
+    await until(() => copiedText.startsWith('点歌 '), 'copied random winner');
+    d.querySelector<HTMLButtonElement>('[aria-label="关闭随机点歌"]')!.click();
+    await until(() => !d.querySelector('[role="dialog"][aria-label="随机点歌"]'), 'closed random modal');
   } finally {
     w.close();
   }

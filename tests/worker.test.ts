@@ -591,6 +591,7 @@ test('subdomain HTML injects per-singer OpenGraph metadata and escapes HTML safe
     await query(catalogSQL(), htmlInstance);
     const res = await htmlInstance.dispatchFetch('https://linsuyue.vsinglist.top/');
     assert.equal(res.status, 200);
+    assert.equal(res.headers.get('cache-control'), 'no-cache, no-store, must-revalidate');
     const html = await res.text();
     assert.ok(html.includes('<title>林粟月sky · 专属歌单</title>'));
     assert.ok(html.includes('og:title" content="林粟月sky · 专属歌单（444 首）"'));

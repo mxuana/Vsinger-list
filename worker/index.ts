@@ -109,6 +109,7 @@ async function serveViewerHtml(request: Request, env: Env, url: URL) {
   const headers = new Headers(assetRes.headers);
   headers.delete('content-length');
   headers.set('content-type', 'text/html; charset=utf-8');
+  headers.set('cache-control', 'no-cache, no-store, must-revalidate');
   return new Response(injected, { status: assetRes.status, headers });
 }
 

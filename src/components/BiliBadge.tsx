@@ -1,5 +1,5 @@
 import React from 'react';
-import { SongItem, SongPriceTag } from '../types';
+import { BiliBadgeType, SongItem, SongPriceTag } from '../types';
 
 import { getSongPrices, priceLabel } from '../../shared/songs';
 import { BILI_BADGE_META } from '../../shared/badges';
@@ -39,9 +39,21 @@ export const BiliBadge: React.FC<BiliBadgeProps> = ({ price, compact = false }) 
   );
 };
 
-export function SongBadges({ song, poster = false }: { song: SongItem; poster?: boolean }) {
+export function SongBadges({
+  song,
+  poster = false,
+  visibleTypes,
+}: {
+  song: SongItem;
+  poster?: boolean;
+  visibleTypes?: ReadonlySet<BiliBadgeType>;
+}) {
+  const tags = visibleTypes
+    ? getSongPrices(song).filter((tag) => visibleTypes.has(tag.type))
+    : getSongPrices(song);
+  if (!tags.length) return null;
   const title = priceLabel(song);
-  return getSongPrices(song).map((tag) => {
+  return tags.map((tag) => {
     const meta = BILI_BADGE_META[tag.type];
     return (
       <span

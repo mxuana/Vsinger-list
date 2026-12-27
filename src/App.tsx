@@ -17,12 +17,14 @@ import { useCatalog } from './useCatalog';
 import { DaylightVinylHero } from './components/DaylightVinylHero';
 import { SongRow } from './components/SongRow';
 import { formatSongCommand, matchesPrice, songBadges } from '../shared/songs';
+import { copyToClipboard } from '../shared/clipboard';
 import { isAsciiInitialsQuery, matchesPinyinSlots, toPinyinSlots, type PinyinSlots } from '../shared/pinyin';
 import { BILI_BADGE_META } from './components/BiliBadge';
 import { PosterExporterModal } from './components/PosterExporterModal';
 import { QrShareModal } from './components/QrShareModal';
 import { ObsWidget, type ObsLayout } from './components/ObsWidget';
 import { WishModal } from './components/WishModal';
+import { RandomPickModal } from './components/RandomPickModal';
 import { canonicalSlug, hostSlug, isViewerSlug, singerSlug, songbookUrl } from '../shared/singerUrl';
 import { DIRECTORY } from './data/profiles';
 
@@ -236,7 +238,7 @@ export function App() {
   }
   return (
     <MotionConfig reducedMotion={reducedMotion ? 'always' : 'never'}>
-      <Songbook key={route.slug} slug={route.slug} lockedByHost={route.lockedByHost} />
+      <Songbook key={route.slug} slug={route.slug} lockedByHost={route.lockedByHost} reducedMotion={reducedMotion} />
     </MotionConfig>
   );
 }
@@ -263,7 +265,15 @@ function ObsWidgetPage({
   );
 }
 
-function Songbook({ slug, lockedByHost }: { slug: string; lockedByHost: boolean }) {
+function Songbook({
+  slug,
+  lockedByHost,
+  reducedMotion,
+}: {
+  slug: string;
+  lockedByHost: boolean;
+  reducedMotion: boolean;
+}) {
   const { singer, volume, ready } = useCatalog(slug, lockedByHost);
   const [viewMode, setViewMode] = useState<ViewMode>('length');
   const [activeFilter, setActiveFilter] = useState<FilterMode>(null);
@@ -272,20 +282,18 @@ function Songbook({ slug, lockedByHost }: { slug: string; lockedByHost: boolean 
   const [baselineSeenIds, setBaselineSeenIds] = useState<Set<string> | null>(null);
   const [dismissedRecent, setDismissedRecent] = useState(false);
   const seenInitRef = useRef<string>('');
-  const highlightTimerRef = useRef<number | undefined>(undefined);
   const copyTimerRef = useRef<number | undefined>(undefined);
   const [scrolledPastHero, setScrolledPastHero] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [posterOpen, setPosterOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [wishOpen, setWishOpen] = useState(false);
   const [wishPrefill, setWishPrefill] = useState('');
+  const [randomOpen, setRandomOpen] = useState(false);
 
   useEffect(
     () => () => {
-      window.clearTimeout(highlightTimerRef.current);
       window.clearTimeout(copyTimerRef.current);
     },
     []
@@ -338,30 +346,21 @@ function Songbook({ slug, lockedByHost }: { slug: string; lockedByHost: boolean 
     }, 2200);
   };
 
-  const copyText = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
-    }
-  };
-
   const handleCopySong = useCallback(
-    async (song: SongItem, silent = false) => {
+    async (song: SongItem) => {
       if (!singer) return;
       const command = formatSongCommand(singer.copyPrefix, song);
-      await copyText(command);
-      setCopiedId(song.id);
-      if (!silent) showToast(`已复制「${command}」`);
-      window.clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = window.setTimeout(() => {
-        setCopiedId((prev) => (prev === song.id ? null : prev));
-      }, 1300);
+      const ok = await copyToClipboard(command);
+      if (ok) {
+        setCopiedId(song.id);
+        showToast(`已复制「${command}」`);
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = window.setTimeout(() => {
+          setCopiedId((prev) => (prev === song.id ? null : prev));
+        }, 1300);
+      } else {
+        showToast(`请手动复制：${command}`);
+      }
     },
     [singer]
   );
@@ -372,8 +371,8 @@ function Songbook({ slug, lockedByHost }: { slug: string; lockedByHost: boolean 
     url.search = '';
     url.hash = '';
     url.pathname = lockedByHost ? '/' : '/' + slug;
-    await copyText(url.toString());
-    showToast(`已复制「${singer.name}」的专属歌单链接！`);
+    const ok = await copyToClipboard(url.toString());
+    showToast(ok ? `已复制「${singer.name}」的专属歌单链接！` : '复制失败，请从地址栏复制链接');
   };
 
   const orderedSongs = useMemo(() => {
@@ -489,20 +488,11 @@ function Songbook({ slug, lockedByHost }: { slug: string; lockedByHost: boolean 
   }, [filteredSongs, viewMode]);
 
   const handleRandomPick = () => {
-    if (filteredSongs.length === 0 || !singer) return;
-    const pool =
-      filteredSongs.length > 1 && highlightedId
-        ? filteredSongs.filter((s) => s.id !== highlightedId)
-        : filteredSongs;
-    const pick = pool[Math.floor(Math.random() * pool.length)];
-    setHighlightedId(pick.id);
-    const el = document.querySelector(`[data-song-id="${pick.id}"]`);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    const command = formatSongCommand(singer.copyPrefix, pick);
-    handleCopySong(pick, true);
-    showToast(`随机抽中「${pick.title}」，已复制「${command}」`);
-    window.clearTimeout(highlightTimerRef.current);
-    highlightTimerRef.current = window.setTimeout(() => setHighlightedId(null), 2400);
+    if (filteredSongs.length === 0 || !singer) {
+      showToast('当前筛选下没有可抽取的曲目');
+      return;
+    }
+    setRandomOpen(true);
   };
 
   if (!singer) {
@@ -644,8 +634,10 @@ function Songbook({ slug, lockedByHost }: { slug: string; lockedByHost: boolean 
 
             <button
               type="button"
+              aria-haspopup="dialog"
+              disabled={filteredSongs.length === 0}
               onClick={handleRandomPick}
-              className="inline-flex cursor-pointer items-center gap-1.5 text-[13px] text-[var(--text-primary)] transition-colors duration-150 hover:text-[var(--accent)] active:scale-[0.97]"
+              className="inline-flex cursor-pointer items-center gap-1.5 text-[13px] text-[var(--text-primary)] transition-colors duration-150 hover:text-[var(--accent)] active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Shuffle className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">随机一首</span>
@@ -891,7 +883,7 @@ function Songbook({ slug, lockedByHost }: { slug: string; lockedByHost: boolean 
                   accent={singer.theme.accent}
                   accentSoft={singer.theme.accentSoft}
                   artistTint={singer.theme.artistTint}
-                  isHighlighted={highlightedId === item.song.id}
+                  isHighlighted={false}
                   isCopied={copiedId === item.song.id}
                   onSelect={handleCopySong}
                 />
@@ -908,6 +900,14 @@ function Songbook({ slug, lockedByHost }: { slug: string; lockedByHost: boolean 
 
       {/* ================= MODALS ================= */}
       {qrOpen && <QrShareModal singer={singer} volume={volume} onClose={() => setQrOpen(false)} />}
+      <RandomPickModal
+        open={randomOpen}
+        singer={singer}
+        pool={filteredSongs}
+        reducedMotion={reducedMotion}
+        onClose={() => setRandomOpen(false)}
+        onNotify={(msg) => showToast(msg)}
+      />
       <PosterExporterModal
         open={posterOpen}
         singer={singer}

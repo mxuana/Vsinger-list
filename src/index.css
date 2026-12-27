@@ -190,6 +190,52 @@ dialog.dossier[open]::backdrop {
   animation: softPulse 2.8s ease-in-out infinite;
 }
 
+/* Desktop slot-chaser tile highlight via pure opacity pseudo-elements (zero layout thrash) */
+.lottery-tile {
+  position: relative;
+  overflow: hidden;
+  border-radius: 8px;
+  background-color: rgba(35, 40, 52, 0.032);
+  border: 1px solid rgba(35, 40, 52, 0.055);
+  color: #4A5161;
+  transition: color 90ms linear, border-color 140ms ease;
+}
+
+.lottery-tile::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-color: var(--accent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease-out;
+}
+
+.lottery-tile[data-lit='now'],
+.lottery-tile[data-lit='win'] {
+  color: #ffffff;
+  border-color: var(--accent);
+}
+
+.lottery-tile[data-lit='now']::before,
+.lottery-tile[data-lit='win']::before {
+  opacity: 1;
+  transition: opacity 0ms;
+}
+
+.lottery-tile[data-lit='win'] {
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--accent) 42%, transparent);
+}
+
+.lottery-tile[data-lit='trail1']::before {
+  opacity: 0.26;
+}
+
+.lottery-tile[data-lit='trail2']::before {
+  opacity: 0.11;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cd-spin,
   .eq-bar,
@@ -198,6 +244,8 @@ dialog.dossier[open]::backdrop {
     animation: none;
   }
   .song-row::before,
+  .lottery-tile,
+  .lottery-tile::before,
   dialog.dossier,
   dialog.dossier::backdrop {
     transition: none;
