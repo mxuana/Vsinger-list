@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   AlertTriangle,
@@ -7,6 +7,7 @@ import {
   Copy,
   History,
   LogOut,
+  Monitor,
   MoreHorizontal,
   QrCode,
   Radio,
@@ -14,13 +15,14 @@ import {
   Save,
   Search,
 } from 'lucide-react';
-import type { SingerProfile, SingerTheme } from '../src/types';
+import type { SingerProfile, SingerTheme, SongItem } from '../src/types';
 import { copyToClipboard } from '../shared/clipboard';
-import { priceLabel } from '../shared/songs';
+import { getSongPrices, priceLabel } from '../shared/songs';
 import { PRESET_THEMES } from '../shared/themes';
 import { DossierEditor } from './DossierEditor';
 import { Modal, Songs } from './Songs';
 import { QrShareModal } from '../src/components/QrShareModal';
+import { ObsWidget, type ObsLayout } from '../src/components/ObsWidget';
 import { songbookUrl } from '../shared/singerUrl';
 import './style.css';
 
@@ -42,6 +44,120 @@ type EventRow = {
 };
 type Credentials = { url?: string; password?: string; id?: string };
 type ToastState = { text: string; kind: 'ok' | 'err'; canUndo?: boolean } | null;
+type SavedDraft = { baseVersion: number; savedAt: number; profile: SingerProfile };
+type ChangeSummary = {
+  added: SongItem[];
+  removed: SongItem[];
+  modified: SongItem[];
+  priceChanged: number;
+  featuredChanged: number;
+  metaChanges: string[];
+};
+
+const DRAFT_PREFIX = 'daylight:studio-draft:';
+
+function readDraft(singerId: string): SavedDraft | null {
+  try {
+    const raw = window.localStorage.getItem(DRAFT_PREFIX + singerId);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SavedDraft;
+    if (
+      !parsed ||
+      typeof parsed.baseVersion !== 'number' ||
+      typeof parsed.savedAt !== 'number' ||
+      !parsed.profile ||
+      parsed.profile.id !== singerId ||
+      !Array.isArray(parsed.profile.songs)
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeDraft(singerId: string, baseVersion: number, profile: SingerProfile) {
+  try {
+    window.localStorage.setItem(
+      DRAFT_PREFIX + singerId,
+      JSON.stringify({ baseVersion, savedAt: Date.now(), profile })
+    );
+  } catch {
+    // Ignore private mode / quota errors.
+  }
+}
+
+function clearDraft(singerId: string) {
+  try {
+    window.localStorage.removeItem(DRAFT_PREFIX + singerId);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+function songSignature(song: SongItem) {
+  return JSON.stringify([
+    song.title,
+    song.artist ?? '',
+    song.lang,
+    song.style,
+    Boolean(song.isNew),
+    Boolean(song.isFeatured),
+    getSongPrices(song),
+  ]);
+}
+
+function summarizeChanges(before: SingerProfile, after: SingerProfile): ChangeSummary {
+  const beforeMap = new Map(before.songs.map((s) => [s.id, s]));
+  const afterMap = new Map(after.songs.map((s) => [s.id, s]));
+  const added: SongItem[] = [];
+  const removed: SongItem[] = [];
+  const modified: SongItem[] = [];
+  let priceChanged = 0;
+  let featuredChanged = 0;
+
+  for (const song of after.songs) {
+    const prev = beforeMap.get(song.id);
+    if (!prev) {
+      added.push(song);
+    } else if (songSignature(prev) !== songSignature(song)) {
+      modified.push(song);
+      if (JSON.stringify(getSongPrices(prev)) !== JSON.stringify(getSongPrices(song))) priceChanged++;
+      if (Boolean(prev.isFeatured) !== Boolean(song.isFeatured)) featuredChanged++;
+    }
+  }
+  for (const song of before.songs) {
+    if (!afterMap.has(song.id)) removed.push(song);
+  }
+
+  const metaChanges: string[] = [];
+  if (
+    before.name !== after.name ||
+    before.subtitle !== after.subtitle ||
+    before.bio !== after.bio ||
+    before.spaceUrl !== after.spaceUrl ||
+    before.avatar !== after.avatar ||
+    before.copyPrefix !== after.copyPrefix
+  ) {
+    metaChanges.push('基本资料');
+  }
+  if (before.radioLabel !== after.radioLabel || before.announcement !== after.announcement) {
+    metaChanges.push('广播与公告');
+  }
+  if (JSON.stringify(before.dossier ?? null) !== JSON.stringify(after.dossier ?? null)) {
+    metaChanges.push('角色档案与舰礼');
+  }
+  if (before.theme.accent !== after.theme.accent) {
+    metaChanges.push('画册主题外观');
+  }
+
+  return { added, removed, modified, priceChanged, featuredChanged, metaChanges };
+}
+
+function formatClock(ms: number) {
+  return new Date(ms).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
+}
 
 const challenge = document.querySelector<HTMLMetaElement>('meta[name=challenge]')!.content;
 const pages = ['歌单', '歌手资料', '历史快照', '修改密码', '总管理员'];
@@ -191,6 +307,9 @@ function App() {
   const [identity, setIdentity] = useState<Identity>({});
   const [singers, setSingers] = useState<Singer[]>([]);
   const [record, setRecord] = useState<RecordData>();
+  const [serverProfile, setServerProfile] = useState<SingerProfile>();
+  const [recoverableDraft, setRecoverableDraft] = useState<SavedDraft | null>(null);
+  const [confirmPublishOpen, setConfirmPublishOpen] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [publishing, setPublishing] = useState(false);
@@ -204,6 +323,9 @@ function App() {
   const [copiedSecret, setCopiedSecret] = useState('');
   const [moreOpen, setMoreOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
+  const [obsOpen, setObsOpen] = useState(false);
+  const [obsLayout, setObsLayout] = useState<ObsLayout>('card');
+  const [obsCopied, setObsCopied] = useState<'idle' | 'done' | 'fail'>('idle');
   const [deleteTarget, setDeleteTarget] = useState<Singer>();
   const [confirmName, setConfirmName] = useState('');
   const [dockHeight, setDockHeight] = useState(0);
@@ -253,11 +375,24 @@ function App() {
     }
   }
 
-  async function load(id: string) {
-    const result = await api<RecordData>(base(id) + 'profile');
+  function syncLoadedRecord(result: RecordData) {
     setRecord(result);
+    setServerProfile(result.profile);
     setDirty(false);
     undoRef.current = null;
+    const saved = readDraft(result.profile.id);
+    if (saved && JSON.stringify(saved.profile) !== JSON.stringify(result.profile)) {
+      setRecoverableDraft(saved);
+    } else {
+      if (saved) clearDraft(result.profile.id);
+      setRecoverableDraft(null);
+    }
+  }
+
+  async function load(id: string, dropLocalDraft = false) {
+    const result = await api<RecordData>(base(id) + 'profile');
+    if (dropLocalDraft) clearDraft(result.profile.id);
+    syncLoadedRecord(result);
     setPage(0);
     setPreview(undefined);
     setMoreOpen(false);
@@ -272,13 +407,21 @@ function App() {
       const list = await api<Singer[]>('admin/singers');
       setSingers(list);
       if (!list.length) throw new Error('请先导入初始歌单');
-      setRecord(await api<RecordData>('admin/singers/' + list[0].id + '/profile'));
-    } else setRecord(await api<RecordData>('me/profile'));
+      syncLoadedRecord(await api<RecordData>('admin/singers/' + list[0].id + '/profile'));
+    } else syncLoadedRecord(await api<RecordData>('me/profile'));
   }
 
   useEffect(() => {
     void run(() => identify());
   }, []);
+
+  useEffect(() => {
+    if (!dirty || !record) return;
+    const timer = window.setTimeout(() => {
+      writeDraft(record.profile.id, record.version, record.profile);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [dirty, record]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -290,12 +433,34 @@ function App() {
     return () => window.removeEventListener('beforeunload', guard);
   }, [dirty]);
 
+  const draftSummary = useMemo(
+    () => (serverProfile && profile ? summarizeChanges(serverProfile, profile) : null),
+    [serverProfile, profile]
+  );
+
   function update(value: SingerProfile, summary?: string, undoable = false) {
     if (undoable && record) undoRef.current = record.profile;
     else undoRef.current = null;
     setRecord({ ...record!, profile: value });
     setDirty(true);
+    setRecoverableDraft(null);
     if (summary) notify(summary, 'ok', undoable);
+  }
+
+  function restoreLocalDraft() {
+    if (!record || !recoverableDraft) return;
+    undoRef.current = record.profile;
+    setRecord({ ...record, profile: recoverableDraft.profile });
+    setDirty(true);
+    setRecoverableDraft(null);
+    notify('已恢复本机草稿，核对无误后点击保存并发布', 'ok', true);
+  }
+
+  function discardLocalDraft() {
+    if (!record) return;
+    clearDraft(record.profile.id);
+    setRecoverableDraft(null);
+    notify('已清理本机暂存草稿');
   }
 
   function handleUndo() {
@@ -311,13 +476,17 @@ function App() {
       !confirm('将当前歌单与资料恢复到 v' + version + '（未保存草稿将被覆盖），并发布为新版本？')
     )
       return;
+    setConfirmPublishOpen(false);
     void run(
       async () => {
         const next = await api<RecordData>(prefix + (version ? 'restore' : 'profile'), {
           expectedVersion: record!.version,
           ...(version ? { version } : { profile }),
         });
+        clearDraft(next.profile.id);
         setRecord({ ...record, ...next });
+        setServerProfile(next.profile);
+        setRecoverableDraft(null);
         setDirty(false);
         undoRef.current = null;
         setPreview(undefined);
@@ -503,9 +672,21 @@ function App() {
                 </button>
                 <button
                   type="button"
+                  className="btn"
+                  aria-haspopup="dialog"
+                  onClick={() => {
+                    setObsCopied('idle');
+                    setObsOpen(true);
+                  }}
+                >
+                  <Monitor />
+                  OBS 挂件
+                </button>
+                <button
+                  type="button"
                   className="btn primary"
                   disabled={!dirty || busy}
-                  onClick={() => publish()}
+                  onClick={() => setConfirmPublishOpen(true)}
                 >
                   <Save />
                   {publishing ? '发布中…' : '保存并发布'}
@@ -528,7 +709,7 @@ function App() {
                         className="btn ghost sm"
                         onClick={() => {
                           setMoreOpen(false);
-                          if (discard()) void run(() => load(profile.id));
+                          if (discard()) void run(() => load(profile.id, true));
                         }}
                       >
                         <RotateCcw />
@@ -541,6 +722,7 @@ function App() {
                           setMoreOpen(false);
                           if (discard())
                             void run(async () => {
+                              clearDraft(profile.id);
                               await api('logout', {});
                               setDirty(false);
                               location.replace('/');
@@ -578,6 +760,30 @@ function App() {
 
           {/* Layer 3: Main Workspace Content */}
           <div className="container contentArea">
+            {recoverableDraft && (
+              <div className="draftBanner" role="status">
+                <div>
+                  <strong>
+                    发现本机未发布草稿（保存于 {formatClock(recoverableDraft.savedAt)} · 基于 v
+                    {recoverableDraft.baseVersion}）
+                  </strong>
+                  <small>
+                    {recoverableDraft.baseVersion !== record.version
+                      ? `线上已更新至 v${record.version}，恢复后请核对内容再发布。`
+                      : '仅保存在当前浏览器，不含密码或登录凭据。'}
+                  </small>
+                </div>
+                <div className="row">
+                  <button type="button" className="btn primary sm" onClick={restoreLocalDraft}>
+                    恢复草稿
+                  </button>
+                  <button type="button" className="btn ghost sm" onClick={discardLocalDraft}>
+                    丢弃草稿
+                  </button>
+                </div>
+              </div>
+            )}
+
             {page === 0 && (
               <Songs
                 key={profile.id}
@@ -813,6 +1019,149 @@ function App() {
           requestAvatar={requestAvatar}
           onClose={() => setQrOpen(false)}
         />
+      )}
+      {obsOpen && profile && (() => {
+        const obsBase = songbookUrl(profile.id, record.slug) + '/obs';
+        const obsUrl = obsLayout === 'compact' ? obsBase + '?layout=compact' : obsBase;
+        const sizeHint = obsLayout === 'compact' ? '宽 276 × 高 360' : '宽 524 × 高 210';
+        return (
+          <Modal title="OBS 透明水彩挂件" close={() => setObsOpen(false)}>
+            <p style={{ margin: 0 }}>
+              在 OBS 添加「浏览器」源并粘贴下方链接，背景自动透明，曲目与主题随歌单发布自动同步。
+            </p>
+            <div className="row" role="group" aria-label="OBS 挂件样式">
+              <button
+                type="button"
+                className="btn sm"
+                aria-pressed={obsLayout === 'card'}
+                onClick={() => {
+                  setObsLayout('card');
+                  setObsCopied('idle');
+                }}
+              >
+                横版水彩卡片（推荐）
+              </button>
+              <button
+                type="button"
+                className="btn sm"
+                aria-pressed={obsLayout === 'compact'}
+                onClick={() => {
+                  setObsLayout('compact');
+                  setObsCopied('idle');
+                }}
+              >
+                竖版角标挂件
+              </button>
+            </div>
+            <div className="obsPreviewStage">
+              <ObsWidget
+                singer={profile}
+                volume={record.volume}
+                url={songbookUrl(profile.id, record.slug)}
+                layout={obsLayout}
+                requestAvatar={requestAvatar}
+              />
+            </div>
+            <label className="field">
+              OBS 浏览器源地址（建议尺寸：{sizeHint}）
+              <div className="secretField">
+                <input readOnly value={obsUrl} onFocus={(e) => e.target.select()} />
+                <button
+                  type="button"
+                  className="btn primary sm"
+                  onClick={async (e) => {
+                    const dlg = e.currentTarget.closest('dialog');
+                    const ok = await copyToClipboard(obsUrl, dlg);
+                    setObsCopied(ok ? 'done' : 'fail');
+                  }}
+                >
+                  {obsCopied === 'done' ? <Check /> : <Copy />}
+                  {obsCopied === 'done' ? '已复制' : '复制地址'}
+                </button>
+              </div>
+            </label>
+            {obsCopied === 'fail' && (
+              <p className="loginError" role="alert">
+                自动复制失败，请手动全选上方地址复制
+              </p>
+            )}
+          </Modal>
+        );
+      })()}
+      {confirmPublishOpen && profile && draftSummary && (
+        <Modal
+          title={'发布前变化摘要 · v' + record.version + ' → v' + (record.version + 1)}
+          locked={busy}
+          close={() => setConfirmPublishOpen(false)}
+        >
+          <div className="summaryStats">
+            <span className="summaryPill add">新增 {draftSummary.added.length} 首</span>
+            <span className="summaryPill mod">修改 {draftSummary.modified.length} 首</span>
+            <span className="summaryPill del">移除 {draftSummary.removed.length} 首</span>
+          </div>
+          {(draftSummary.priceChanged > 0 || draftSummary.featuredChanged > 0) && (
+            <p style={{ margin: 0 }}>
+              其中
+              {draftSummary.priceChanged > 0 ? ` ${draftSummary.priceChanged} 首调整了礼物档位` : ''}
+              {draftSummary.priceChanged > 0 && draftSummary.featuredChanged > 0 ? '，' : ''}
+              {draftSummary.featuredChanged > 0 ? ` ${draftSummary.featuredChanged} 首变更了代表作状态` : ''}
+              。
+            </p>
+          )}
+          {draftSummary.metaChanges.length > 0 && (
+            <div className="wash">
+              <strong>资料与外观变更：</strong>
+              {draftSummary.metaChanges.join('、')}
+            </div>
+          )}
+          {(draftSummary.added.length > 0 || draftSummary.removed.length > 0) && (
+            <div className="previewList">
+              {draftSummary.added.slice(0, 6).map((s) => (
+                <div key={'add-' + s.id}>
+                  + {s.title}
+                  {s.artist ? ` - ${s.artist}` : ''}
+                </div>
+              ))}
+              {draftSummary.added.length > 6 && (
+                <div>…及其他 {draftSummary.added.length - 6} 首新增曲目</div>
+              )}
+              {draftSummary.removed.slice(0, 6).map((s) => (
+                <div key={'del-' + s.id} style={{ color: '#b93848' }}>
+                  - {s.title}
+                  {s.artist ? ` - ${s.artist}` : ''}
+                </div>
+              ))}
+              {draftSummary.removed.length > 6 && (
+                <div style={{ color: '#b93848' }}>
+                  …及其他 {draftSummary.removed.length - 6} 首移除曲目
+                </div>
+              )}
+            </div>
+          )}
+          {draftSummary.added.length === 0 &&
+            draftSummary.modified.length === 0 &&
+            draftSummary.removed.length === 0 &&
+            draftSummary.metaChanges.length === 0 && (
+              <p style={{ margin: 0 }}>未检测到实质字段差异，仍可直接发布为新版本。</p>
+            )}
+          <div className="modalFoot">
+            <small>发布后所有观众页面将自动同步</small>
+            <div className="row">
+              <button
+                type="button"
+                className="btn sm"
+                disabled={busy}
+                onClick={() => setConfirmPublishOpen(false)}
+              >
+                返回检查
+              </button>
+              <button type="button" className="btn primary" disabled={busy} onClick={() => publish()}>
+                <Check />
+                确认发布到线上
+              </button>
+            </div>
+          </div>
+        </Modal>
       )}
       {preview && (
         <Modal

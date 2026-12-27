@@ -1,4 +1,4 @@
-import { crimsonRoutesUI, viewerUI, loginUI } from './ui';
+import { crimsonRoutesUI, directoryUI, viewerUI, loginUI, newFeaturesUI } from './ui';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
@@ -7,7 +7,8 @@ import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { catalogSQL, accountsSQL } from '../scripts/bootstrap-d1.mjs';
 import { SINGERS } from '../src/data/singers';
 import { normalize, HttpError } from '../worker/profile';
-import { getSongPrices, matchesPrice, songBadges, priceFields, previewImport, sortSongsByLength, getEffectiveLength } from '../shared/songs';
+import { formatSongCommand, getSongPrices, matchesPrice, songBadges, priceFields, previewImport, sortSongsByLength, getEffectiveLength } from '../shared/songs';
+import { matchesPinyinSlots, toPinyinSlots } from '../shared/pinyin';
 import { hashPassword, randomKey, verifyPassword } from '../worker/security';
 
 const fixture = {
@@ -191,8 +192,9 @@ test('absent or empty D1 keeps viewer available', async () => {
     const empty = new Miniflare(convertV4MiniflareOptions({ ...fixture, d1Databases }));
     try {
       if (d1Databases.length)
-        await (await empty.getD1Database('DB')).exec('CREATE TABLE singers(id,version,profile)');
+        await (await empty.getD1Database('DB')).exec('CREATE TABLE singers(id,slug,version,profile)');
       const result = await empty.dispatchFetch(origin + '/api/catalog');
+      assert.equal(result.status, 200);
       assert.deepEqual(await result.json(), { version: '', singers: [] });
       assert.equal(await (await empty.dispatchFetch(root.url)).text(), 'viewer /');
     } finally {
@@ -201,16 +203,45 @@ test('absent or empty D1 keeps viewer available', async () => {
   }
 });
 
-test('public catalog matches all source profiles and never exposes credentials', async () => {
-  const result = await mf.dispatchFetch(origin + '/api/catalog');
-  const data = (await result.json()) as any;
-  assert.deepEqual(data.singers, JSON.parse(JSON.stringify(SINGERS)));
-  assert.deepEqual(
-    data.singers.map((s: any) => s.songs.length),
-    [192, 1004, 444]
-  );
-  assert.ok(JSON.stringify(data).includes('三Z-STUDIO/HOYO-MiX'));
-  assert.deepEqual(await (await mf.dispatchFetch(origin + '/api/version')).json(), { version: data.version });
+test('catalog and version are locked to one published host, including conflicting query selectors', async () => {
+  for (const [index, slug] of ['moxy', 'linsang', 'linsuyue'].entries()) {
+    const singer = SINGERS[index];
+    const base = 'https://' + slug + '.vsinglist.top/api/';
+    const meta = { version: singer.id + '.1', volume: index + 1 };
+    assert.equal(singer.songs.length, [192, 1004, 444][index]);
+    for (const suffix of ['', index === 0 ? '?slug=linsang&singer=koi' : '?slug=moxy&singer=moxy']) {
+      const result = await mf.dispatchFetch(base + 'catalog' + suffix);
+      assert.equal(result.status, 200);
+      assert.equal(result.headers.get('cache-control'), 'no-store');
+      assert.deepEqual(await result.json(), { ...meta, singers: [JSON.parse(JSON.stringify(singer))] });
+      assert.deepEqual(await (await mf.dispatchFetch(base + 'version' + suffix)).json(), meta);
+    }
+  }
+  assert.ok(JSON.stringify(SINGERS[1]).includes('三Z-STUDIO/HOYO-MiX'));
+});
+
+test('unknown production hosts stay isolated and development routes accept a single slug or alias', async () => {
+  for (const host of ['unknown.vsinglist.top', 'moxy.other.vsinglist.top']) {
+    for (const endpoint of ['catalog', 'version']) {
+      const res = await mf.dispatchFetch('https://' + host + '/api/' + endpoint + '?slug=moxy&singer=koi');
+      assert.equal(res.status, 404);
+      assert.deepEqual(await res.json(), endpoint === 'catalog' ? { version: '', singers: [] } : { version: '' });
+    }
+  }
+  for (const [base, suffix, id, volume] of [
+    [origin, '', 'moxy', 1],
+    ['http://localhost:8787', '?slug=linsang', 'koi', 2],
+    ['http://127.0.0.1:8787', '?singer=koi', 'koi', 2],
+    ['https://preview.example', '?slug=linsuyue', 'linsuyue', 3],
+    ['http://linsang.localhost:8787', '?slug=moxy', 'koi', 2],
+  ] as const) {
+    const data = await (await mf.dispatchFetch(base + '/api/catalog' + suffix)).json() as any;
+    assert.deepEqual(data.singers.map((s: any) => s.id), [id]);
+    assert.equal(data.volume, volume);
+    assert.deepEqual(await (await mf.dispatchFetch(base + '/api/version' + suffix)).json(), {
+      version: id + '.1', volume,
+    });
+  }
 });
 
 test('Crimson Shrine seed preserves song tiers, versions, credentials and host isolation', async () => {
@@ -249,7 +280,12 @@ test('Crimson Shrine seed preserves song tiers, versions, credentials and host i
   assert.equal(songs.filter(s => s.title === '赤伶').length, 2);
   assert.equal(songs.filter(s => s.title === '放空').length, 1);
   assert.equal(songs.some(s => s.isNew), false);
+  const version = async (host: string) =>
+    (await mf.dispatchFetch('https://' + host + '.vsinglist.top/api/version')).json();
+  const before = await version('moxy');
   assert.equal((await c.api('me/profile', { profile, expectedVersion: 1 })).status, 200);
+  assert.deepEqual(await version('linsuyue'), { version: 'linsuyue.2', volume: 3 });
+  assert.deepEqual(await version('moxy'), before);
 });
 
 test('only exact hidden paths on the bound host return the editor, including localhost compatibility', async () => {
@@ -272,7 +308,33 @@ test('built login, singer workbench and themed admin switch run in DOM', async (
   await loginUI(mf, root, true);
 });
 test('Crimson Shrine host and path stay isolated and canonical offline', crimsonRoutesUI);
+test('local directory loads only selected fallback chunks and ignores stale requests', directoryUI);
 test('viewer cleans URLs, checks versions and retains search and filter state', viewerUI);
+
+test('command formatting, featured pinning and Chinese pinyin initials matching work cleanly', () => {
+  assert.equal(formatSongCommand('点歌 ', { title: '天后', artist: '陈势安' }), '点歌 天后-陈势安');
+  assert.equal(formatSongCommand('点歌 ', { title: '天后', artist: '  ' }), '点歌 天后');
+  assert.equal(formatSongCommand('点歌 ', { title: '群青' }), '点歌 群青');
+
+  const songs = [
+    { id: '1', title: '画', lang: 'zh' as const, style: '流行' },
+    { id: '2', title: '牵丝戏', artist: '银临', lang: 'zh' as const, style: '古风', isFeatured: true },
+    { id: '3', title: '天后', artist: '陈势安', lang: 'zh' as const, style: '流行' },
+  ];
+  const saved = JSON.parse(normalize({ ...SINGERS[0], songs }, 'moxy'));
+  assert.equal(saved.songs[0].id, '2');
+  assert.equal(saved.songs[0].isFeatured, true);
+  assert.equal(saved.songs[1].isFeatured, undefined);
+
+  assert.equal(matchesPinyinSlots(toPinyinSlots('天后'), 'th'), true);
+  assert.equal(matchesPinyinSlots(toPinyinSlots('陈势安'), 'csa'), true);
+  assert.equal(matchesPinyinSlots(toPinyinSlots('起风了'), 'qfl'), true);
+  assert.equal(matchesPinyinSlots(toPinyinSlots('音乐'), 'yy'), true);
+  assert.equal(matchesPinyinSlots(toPinyinSlots('快乐'), 'kl'), true);
+  assert.equal(matchesPinyinSlots(toPinyinSlots('天后'), 'zz'), false);
+});
+
+test('viewer supports recent-new notice, pinyin search, artist copy, featured pin and OBS route', newFeaturesUI);
 
 test('Origin + CSRF required at login and on write, singer cannot access admin or change another singer', async () => {
   const c = await client(moxy);
@@ -411,6 +473,10 @@ test('admin publishes full 1004-song catalog, creates singer, resets password, r
   assert.equal(created.profile.name, '测试新歌手');
   assert.equal(created.slug, newSinger.id);
   assert.equal(created.volume, 4);
+  const publicUrl = new URL(newSinger.url).origin + '/api/catalog?slug=moxy';
+  assert.deepEqual(await (await mf.dispatchFetch(publicUrl)).json(), {
+    version: newSinger.id + '.1', volume: 4, singers: [created.profile],
+  });
   const reset = (await a(path + 'reset', {})).data;
   assert.equal((await c.api('me/profile')).status, 401);
   const d = await client({ ...newSinger, ...reset });
@@ -488,6 +554,11 @@ test('admin deletes only the named singer atomically, preserves root and cannot 
 
     const remove = (s: typeof SINGERS[number]) => admin('admin/singers/' + s.id + '/delete', { confirmName: s.name });
     assert.equal((await remove(SINGERS[0])).status, 200);
+    assert.equal((await admin('admin/singers/koi/profile')).data.volume, 2);
+    assert.equal((await admin('admin/singers/linsuyue/profile')).data.volume, 3);
+    assert.deepEqual(await (await instance.dispatchFetch('https://linsang.vsinglist.top/api/version')).json(),
+      { version: 'koi.1', volume: 2 });
+    assert.equal((await instance.dispatchFetch('https://moxy.vsinglist.top/api/catalog?slug=linsang')).status, 404);
     const lastTwo = await Promise.all(SINGERS.slice(1).map(remove));
     assert.deepEqual(lastTwo.map(r => r.status).sort(), [200, 400]);
     assert.equal(lastTwo.find(r => r.status === 400)!.data.error, '至少保留一位主播');

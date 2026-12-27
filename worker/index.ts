@@ -1,5 +1,6 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import type { SingerProfile } from '../src/types';
+import { canonicalSlug, hostSlug, singerVolume } from '../shared/singerUrl';
 import studio from './generated/studioBundle';
 import { context, json, privateHeaders, type Context, type Session } from './auth';
 import { blank, check, HttpError, normalize } from './profile';
@@ -21,16 +22,24 @@ interface Body {
   version: number;
 }
 
-async function catalog(db: D1Database | undefined, full: boolean) {
-  if (!db) return json(full ? { singers: [], version: '' } : { version: '' });
-  const { results } = await db
-    .prepare('SELECT id,version' + (full ? ',profile' : '') + ' FROM singers ORDER BY rowid')
-    .all<{ id: string; version: number; profile: string }>();
-  const version = results.map((s) => s.id + '.' + s.version).join(',');
-  if (!full) return json({ version });
+async function catalog(db: D1Database | undefined, url: URL) {
+  const full = url.pathname === '/api/catalog';
+  const empty = full ? { singers: [], version: '' } : { version: '' };
+  if (!db) return json(empty);
+  const host = hostSlug(url.hostname);
+  const slug = host ?? canonicalSlug(url.searchParams.get('slug') || url.searchParams.get('singer') || 'moxy');
+  const row = await db
+    .prepare('SELECT rowid,id,version' + (full ? ',profile' : '') + ' FROM singers WHERE slug=?')
+    .bind(slug)
+    .first<{ rowid: number; id: string; version: number; profile: string }>();
+  // Unseeded local D1 can use the same static fallback as the Vite preview.
+  if (!row) return json(empty, host === null ? 200 : 404);
+  const version = row.id + '.' + row.version;
+  const volume = singerVolume(row.id, row.rowid);
+  if (!full) return json({ version, volume });
   // D1 enforces json_valid(profile). Avoid a full parse and re-encode on every visit.
   return new Response(
-    '{"version":' + JSON.stringify(version) + ',"singers":[' + results.map((s) => s.profile).join(',') + ']}',
+    '{"version":' + JSON.stringify(version) + ',"volume":' + volume + ',"singers":[' + row.profile + ']}',
     {
       headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
     }
@@ -81,7 +90,8 @@ async function accounts(c: Context, user: Session, path: string, write: boolean,
       key = randomKey();
     await db.batch([
       sql(
-        "INSERT INTO singers(id,slug,profile,actor,action) VALUES(?,?,?,?,'新增主播')",
+        `INSERT INTO singers(rowid,id,slug,profile,actor,action)
+         VALUES((SELECT max(3,coalesce(max(rowid),0))+1 FROM singers),?,?,?,?,'新增主播')`,
         id,
         id,
         JSON.stringify(profile),
@@ -137,12 +147,11 @@ async function edit(c: Context, user: Session, id: string, action: string, write
             id,
             Number(historical[1])
           )
-        : sql(`SELECT profile,version,slug,
-            (SELECT count(*) FROM singers s WHERE s.rowid <= singers.rowid) AS volume
-            FROM singers WHERE id=?`, id)
-    ).first<{ profile: string; version: number; slug?: string; volume?: number }>();
+        : sql('SELECT profile,version,slug,rowid FROM singers WHERE id=?', id)
+    ).first<{ profile: string; version: number; slug?: string; rowid?: number }>();
     check(row, '未找到这个版本', 404);
-    return json({ ...row, profile: JSON.parse(row.profile) });
+    const { rowid, ...record } = row;
+    return json({ ...record, profile: JSON.parse(row.profile), volume: rowid === undefined ? undefined : singerVolume(id, rowid) });
   }
   check(write && (action === 'profile' || action === 'restore'), '请求不存在', 404);
   check(Number.isSafeInteger(body.expectedVersion) && body.expectedVersion > 0, '缺少当前版本');
@@ -242,7 +251,8 @@ async function api(request: Request, c: Context, path: string) {
 
 export default {
   async fetch(request: Request, env: Env) {
-    const path = new URL(request.url).pathname;
+    const url = new URL(request.url);
+    const path = url.pathname;
     if (path.startsWith('/api/')) {
       try {
         const avatar = /^\/api\/avatar\/([\w-]+)$/.exec(path);
@@ -254,7 +264,7 @@ export default {
           return await proxyAvatar(src, false);
         }
         if (request.method === 'GET' && (path === '/api/catalog' || path === '/api/version')) {
-          return await catalog(env.DB, path === '/api/catalog');
+          return await catalog(env.DB, url);
         }
         check(env.DB, '暂时无法使用', 503);
         return await api(request, context(request, env.DB), path);

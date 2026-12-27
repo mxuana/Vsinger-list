@@ -15,7 +15,12 @@ export function priceFields(tags: SongPriceTag[]): Pricing {
 }
 
 export function priceLabel(song: Pricing) {
-  return getSongPrices(song).map((tag) => tag.label || BILI_BADGE_META[tag.type].name).join(' ? ');
+  return getSongPrices(song).map((tag) => tag.label || BILI_BADGE_META[tag.type].name).join(' / ');
+}
+
+export function formatSongCommand(copyPrefix: string, song: Pick<SongItem, 'title' | 'artist'>) {
+  const artist = song.artist?.trim();
+  return artist ? `${copyPrefix}${song.title}-${artist}` : `${copyPrefix}${song.title}`;
 }
 
 export function songBadges(songs: SongItem[]) {
@@ -46,11 +51,13 @@ export function getEffectiveLength(title: string): number {
 }
 
 /**
- * Canonical sort: Chinese (by char length) -> Japanese (by char length) -> English (by word/char length)
+ * Canonical sort: Featured songs pinned first -> Chinese (by char length) -> Japanese -> English
  */
 export function sortSongsByLength(songs: SongItem[]): SongItem[] {
   const langRank: Record<'zh' | 'ja' | 'en', number> = { zh: 0, ja: 1, en: 2 };
   return [...songs].sort((a, b) => {
+    const featDiff = (a.isFeatured ? 0 : 1) - (b.isFeatured ? 0 : 1);
+    if (featDiff !== 0) return featDiff;
     const lr = langRank[a.lang] - langRank[b.lang];
     if (lr !== 0) return lr;
     if (a.lang === 'en') {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
 import {
   Search,
@@ -6,84 +6,86 @@ import {
   ImageDown,
   QrCode,
   Sparkles,
+  Star,
   X,
   Link2,
   ArrowUpRight,
 } from 'lucide-react';
-import { BiliBadgeType, SingerProfile, SongItem } from './types';
+import { BiliBadgeType, SongItem } from './types';
 import { useCatalog } from './useCatalog';
 import { DaylightVinylHero } from './components/DaylightVinylHero';
 import { getStyleDotColor, SongRow } from './components/SongRow';
-import { matchesPrice, songBadges } from '../shared/songs';
+import { formatSongCommand, matchesPrice, songBadges } from '../shared/songs';
+import { isAsciiInitialsQuery, matchesPinyinSlots, toPinyinSlots, type PinyinSlots } from '../shared/pinyin';
 import { BILI_BADGE_META } from './components/BiliBadge';
 import { PosterExporterModal } from './components/PosterExporterModal';
 import { QrShareModal } from './components/QrShareModal';
-import { singerSlug } from '../shared/singerUrl';
+import { ObsWidget, type ObsLayout } from './components/ObsWidget';
+import { canonicalSlug, hostSlug, isViewerSlug, singerSlug, songbookUrl } from '../shared/singerUrl';
+import { DIRECTORY } from './data/profiles';
 
 type ViewMode = 'length' | 'style';
-type FilterMode = BiliBadgeType | 'free' | 'new' | null;
+type FilterMode = BiliBadgeType | 'free' | 'new' | 'featured' | 'recent' | null;
 
-// Subdomain / path / query aliases -> singer.id
-const SINGER_ALIASES: Record<string, string> = {
-  suannai: 'moxy',
-  yogurt: 'moxy',
-  linsangkoi: 'koi',
-};
+function readSeenSongIds(singerId: string): Set<string> | null {
+  try {
+    const raw = window.localStorage.getItem('daylight:seen:' + singerId);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    const ids = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.ids) ? parsed.ids : null;
+    if (!ids || !ids.length) return null;
+    return new Set(ids.filter((id: unknown): id is string => typeof id === 'string'));
+  } catch {
+    return null;
+  }
+}
 
-function resolveAlias(raw: string | null | undefined, validIds: string[]): string | null {
-  if (!raw) return null;
-  const key = raw.trim().toLowerCase();
-  const canonical = validIds.find((id) => key === id || key === singerSlug(id));
-  if (canonical) return canonical;
-  const mapped = SINGER_ALIASES[key];
-  if (mapped && validIds.includes(mapped)) return mapped;
+function writeSeenSongIds(singerId: string, songs: SongItem[]) {
+  if (!songs.length) return;
+  try {
+    window.localStorage.setItem(
+      'daylight:seen:' + singerId,
+      JSON.stringify({ ids: songs.map((s) => s.id), updatedAt: Date.now() })
+    );
+  } catch {
+    // Ignore storage quota / private mode restrictions.
+  }
+}
+
+function resolveSingerFromLocation() {
+  const params = new URLSearchParams(location.search);
+  const obsLayout: ObsLayout = params.get('layout') === 'compact' ? 'compact' : 'card';
+  const segments = location.pathname.split('/').filter(Boolean);
+
+  const host = hostSlug(location.hostname);
+  if (host !== null) {
+    const isObs = segments.length === 1 && segments[0].toLowerCase() === 'obs';
+    return { slug: host, lockedByHost: true, obsLayout: isObs ? obsLayout : null };
+  }
+
+  const candidates = [
+    segments[0],
+    params.get('slug'),
+    params.get('singer'),
+    location.hash.replace(/^#\/?/, ''),
+  ];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    const slug = canonicalSlug(candidate);
+    if (isViewerSlug(slug)) {
+      const isObs =
+        segments.length === 2 &&
+        canonicalSlug(segments[0]) === slug &&
+        segments[1].toLowerCase() === 'obs';
+      return { slug, lockedByHost: false, obsLayout: isObs ? obsLayout : null };
+    }
+  }
   return null;
 }
 
-function resolveSingerFromLocation(validIds: string[]): {
-  singerId: string | null;
-  lockedByHost: boolean;
-} {
-  // Dedicated hosts (e.g. linsuyue.vsinglist.top) take priority over any path or query.
-  const hostParts = window.location.hostname.toLowerCase().split('.');
-  if (hostParts.length >= 3 || hostParts[1] === 'localhost') {
-    const bySubdomain = resolveAlias(hostParts[0], validIds);
-    if (bySubdomain) {
-      return { singerId: bySubdomain, lockedByHost: true };
-    }
-  }
-
-  // Pathname (e.g. /linsuyue, /linsang, /koi, /moxy)
-  const firstSegment = window.location.pathname.replace(/^\/+|\/+$/g, '').split('/')[0];
-  const byPath = resolveAlias(firstSegment, validIds);
-  if (byPath) {
-    return { singerId: byPath, lockedByHost: false };
-  }
-
-  // Query param or hash (e.g. ?singer=koi, #linsang)
-  const params = new URLSearchParams(window.location.search);
-  const byQuery = resolveAlias(params.get('singer'), validIds);
-  if (byQuery) {
-    return { singerId: byQuery, lockedByHost: false };
-  }
-
-  const hashId = window.location.hash.replace(/^#\/?/, '').trim();
-  const byHash = resolveAlias(hashId, validIds);
-  if (byHash) {
-    return { singerId: byHash, lockedByHost: false };
-  }
-
-  return { singerId: null, lockedByHost: false };
-}
-
-function SingerDirectory({
-  singers,
-  onOpenSinger,
-}: {
-  singers: SingerProfile[];
-  onOpenSinger: (singer: SingerProfile) => void;
-}) {
+function SingerDirectory({ onOpenSinger }: { onOpenSinger: (slug: string) => void }) {
   useEffect(() => {
+    if (location.pathname !== '/' || location.search || location.hash) window.history.replaceState(null, '', '/');
     document.title = '白昼声场 · Vsinger 专属歌单';
     document.documentElement.style.setProperty('--bg-page', '#FBF9F6');
     document.documentElement.style.setProperty('--accent', '#627FCE');
@@ -105,7 +107,7 @@ function SingerDirectory({
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {singers.map((item) => {
+          {DIRECTORY.map((item) => {
             const slug = singerSlug(item.id);
             return (
               <motion.a
@@ -113,7 +115,7 @@ function SingerDirectory({
                 href={`/${slug}`}
                 onClick={(e) => {
                   e.preventDefault();
-                  onOpenSinger(item);
+                  onOpenSinger(slug);
                 }}
                 whileHover={{ y: -3 }}
                 whileTap={{ scale: 0.985 }}
@@ -157,7 +159,7 @@ function SingerDirectory({
                       className="inline-block h-1.5 w-1.5 rounded-full"
                       style={{ backgroundColor: item.theme.accent }}
                     />
-                    <span className="font-mono-num">{item.songs.length} 首曲目</span>
+                    <span className="font-mono-num">{item.songCount} 首曲目</span>
                     <span className="whitespace-nowrap">· /{slug}</span>
                   </div>
                 </div>
@@ -171,17 +173,72 @@ function SingerDirectory({
 }
 
 export function App() {
-  const { singers, ready } = useCatalog();
-  const validIds = useMemo(() => singers.map((s) => s.id), [singers]);
+  const [route, setRoute] = useState(resolveSingerFromLocation);
 
-  const [routeState, setRouteState] = useState<{
-    singerId: string | null;
-    lockedByHost: boolean;
-  }>(() => resolveSingerFromLocation(validIds));
+  useEffect(() => {
+    const onUrlChange = () => setRoute(resolveSingerFromLocation());
+    window.addEventListener('popstate', onUrlChange);
+    window.addEventListener('hashchange', onUrlChange);
+    return () => {
+      window.removeEventListener('popstate', onUrlChange);
+      window.removeEventListener('hashchange', onUrlChange);
+    };
+  }, []);
 
+  if (!route) {
+    return (
+      <SingerDirectory
+        onOpenSinger={(slug) => {
+          window.history.pushState(null, '', '/' + slug);
+          setRoute({ slug, lockedByHost: false, obsLayout: null });
+        }}
+      />
+    );
+  }
+  if (route.obsLayout) {
+    return (
+      <ObsWidgetPage
+        key={route.slug + ':' + route.obsLayout}
+        slug={route.slug}
+        lockedByHost={route.lockedByHost}
+        layout={route.obsLayout}
+      />
+    );
+  }
+  return <Songbook key={route.slug} slug={route.slug} lockedByHost={route.lockedByHost} />;
+}
+
+function ObsWidgetPage({
+  slug,
+  lockedByHost,
+  layout,
+}: {
+  slug: string;
+  lockedByHost: boolean;
+  layout: ObsLayout;
+}) {
+  const { singer, volume } = useCatalog(slug, lockedByHost);
+  if (!singer) return null;
+  return (
+    <ObsWidget
+      singer={singer}
+      volume={volume}
+      url={songbookUrl(singer.id, slug)}
+      layout={layout}
+      standalone
+    />
+  );
+}
+
+function Songbook({ slug, lockedByHost }: { slug: string; lockedByHost: boolean }) {
+  const { singer, volume, ready } = useCatalog(slug, lockedByHost);
   const [viewMode, setViewMode] = useState<ViewMode>('length');
   const [activeFilter, setActiveFilter] = useState<FilterMode>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [pinyinEnabled, setPinyinEnabled] = useState(false);
+  const [baselineSeenIds, setBaselineSeenIds] = useState<Set<string> | null>(null);
+  const [dismissedRecent, setDismissedRecent] = useState(false);
+  const seenInitRef = useRef<string>('');
   const [hoveredSongId, setHoveredSongId] = useState<string | null>(null);
   const [scrolledPastHero, setScrolledPastHero] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -190,44 +247,37 @@ export function App() {
   const [posterOpen, setPosterOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
 
-  const singer = useMemo(
-    () => (routeState.singerId ? singers.find((s) => s.id === routeState.singerId) || null : null),
-    [singers, routeState.singerId]
-  );
-
+  // Track songs added since the visitor's previous visit (never triggers on first visit).
   useEffect(() => {
-    const onUrlChange = () => setRouteState(resolveSingerFromLocation(validIds));
-    onUrlChange();
-    window.addEventListener('popstate', onUrlChange);
-    window.addEventListener('hashchange', onUrlChange);
-    return () => {
-      window.removeEventListener('popstate', onUrlChange);
-      window.removeEventListener('hashchange', onUrlChange);
-    };
-  }, [validIds]);
-
-  // Sync page theme tokens, document title, and enforce clean canonical URL
-  useEffect(() => {
-    if (!singer) {
-      if (ready && !resolveSingerFromLocation(validIds).singerId && (location.pathname !== '/' || location.search || location.hash)) {
-        window.history.replaceState(null, '', '/');
+    if (!singer || !singer.songs.length) return;
+    if (seenInitRef.current !== singer.id) {
+      seenInitRef.current = singer.id;
+      const previous = readSeenSongIds(singer.id);
+      if (previous) {
+        setBaselineSeenIds(previous);
+        setDismissedRecent(false);
+      } else {
+        setBaselineSeenIds(null);
+        writeSeenSongIds(singer.id, singer.songs);
       }
-      return;
     }
+    const persist = () => writeSeenSongIds(singer.id, singer.songs);
+    window.addEventListener('pagehide', persist);
+    return () => window.removeEventListener('pagehide', persist);
+  }, [singer]);
+
+  useEffect(() => {
+    if (!singer) return;
     const root = document.documentElement;
     root.style.setProperty('--bg-page', singer.theme.bgPage);
     root.style.setProperty('--accent', singer.theme.accent);
     document.title = `${singer.name} · 专属歌单`;
 
-    if (routeState.lockedByHost) {
-      if (window.location.pathname !== '/' || window.location.search || window.location.hash) {
-        window.history.replaceState(null, '', '/');
-      }
-    } else if (location.pathname !== `/${singerSlug(singer.id)}` || location.search || location.hash) {
-      const slug = singerSlug(singer.id);
-      window.history.replaceState(null, '', `/${slug}`);
+    const path = lockedByHost ? '/' : '/' + slug;
+    if (location.pathname !== path || location.search || location.hash) {
+      window.history.replaceState(null, '', path);
     }
-  }, [singer, routeState.lockedByHost, validIds, ready]);
+  }, [singer, lockedByHost, slug]);
 
   useEffect(() => {
     const onScroll = () => setScrolledPastHero(window.scrollY > 260);
@@ -260,7 +310,7 @@ export function App() {
   const handleCopySong = useCallback(
     async (song: SongItem) => {
       if (!singer) return;
-      const command = `${singer.copyPrefix}${song.title}`;
+      const command = formatSongCommand(singer.copyPrefix, song);
       await copyText(command);
       setCopiedId(song.id);
       window.setTimeout(() => {
@@ -275,39 +325,100 @@ export function App() {
     const url = new URL(window.location.href);
     url.search = '';
     url.hash = '';
-    if (routeState.lockedByHost) {
-      url.pathname = '/';
-    } else {
-      const slug = singerSlug(singer.id);
-      url.pathname = `/${slug}`;
-    }
+    url.pathname = lockedByHost ? '/' : '/' + slug;
     await copyText(url.toString());
     showToast(`已复制「${singer.name}」的专属歌单链接！`);
   };
 
-  const newSongCount = useMemo(
-    () => (singer ? singer.songs.filter((s) => s.isNew).length : 0),
-    [singer]
+  const orderedSongs = useMemo(() => {
+    if (!singer) return [];
+    const featured: SongItem[] = [];
+    const rest: SongItem[] = [];
+    for (const song of singer.songs) (song.isFeatured ? featured : rest).push(song);
+    return featured.length ? [...featured, ...rest] : singer.songs;
+  }, [singer]);
+
+  const featuredCount = useMemo(
+    () => orderedSongs.filter((s) => s.isFeatured).length,
+    [orderedSongs]
   );
 
-  const hasFreeSongs = useMemo(() => singer?.songs.some((song) => matchesPrice(song, 'free')), [singer]);
-  const activeSingerBadges = useMemo(() => songBadges(singer?.songs ?? []), [singer]);
+  const newSongCount = useMemo(
+    () => orderedSongs.filter((s) => s.isNew).length,
+    [orderedSongs]
+  );
+
+  const recentAddedIds = useMemo(() => {
+    if (!singer || !baselineSeenIds || dismissedRecent) return new Set<string>();
+    const added = new Set<string>();
+    for (const song of orderedSongs) {
+      if (!baselineSeenIds.has(song.id)) added.add(song.id);
+    }
+    return added;
+  }, [singer, orderedSongs, baselineSeenIds, dismissedRecent]);
+
+  const dismissRecentBanner = useCallback(() => {
+    if (singer) writeSeenSongIds(singer.id, singer.songs);
+    setDismissedRecent(true);
+    setActiveFilter((prev) => (prev === 'recent' ? null : prev));
+  }, [singer]);
+
+  const hasFreeSongs = useMemo(() => orderedSongs.some((song) => matchesPrice(song, 'free')), [orderedSongs]);
+  const activeSingerBadges = useMemo(() => songBadges(orderedSongs), [orderedSongs]);
+
+  const pinyinIndex = useMemo(() => {
+    if (!pinyinEnabled || !orderedSongs.length) return null;
+    const map = new Map<string, { title: PinyinSlots; artist: PinyinSlots; combined: PinyinSlots }>();
+    for (const song of orderedSongs) {
+      const title = toPinyinSlots(song.title);
+      const artist = song.artist ? toPinyinSlots(song.artist) : [];
+      const combined = artist.length ? [...title, ...artist] : title;
+      map.set(song.id, { title, artist, combined });
+    }
+    return map;
+  }, [pinyinEnabled, orderedSongs]);
 
   const filteredSongs = useMemo(() => {
     if (!singer) return [];
     const q = searchQuery.trim().toLowerCase();
-    return singer.songs.filter((song) => {
-      if (activeFilter && !(activeFilter === 'new' ? song.isNew : matchesPrice(song, activeFilter))) {
-        return false;
+    const compactQ = q.replace(/\s+/g, '');
+    const tryPinyin = Boolean(compactQ) && isAsciiInitialsQuery(compactQ) && Boolean(pinyinIndex);
+    return orderedSongs.filter((song) => {
+      if (activeFilter) {
+        if (activeFilter === 'new' && !song.isNew) return false;
+        if (activeFilter === 'featured' && !song.isFeatured) return false;
+        if (activeFilter === 'recent' && !recentAddedIds.has(song.id)) return false;
+        if (
+          activeFilter !== 'new' &&
+          activeFilter !== 'featured' &&
+          activeFilter !== 'recent' &&
+          !matchesPrice(song, activeFilter)
+        ) {
+          return false;
+        }
       }
       if (!q) return true;
-      return (
+      if (
         song.title.toLowerCase().includes(q) ||
         (song.artist && song.artist.toLowerCase().includes(q)) ||
         song.style.toLowerCase().includes(q)
-      );
+      ) {
+        return true;
+      }
+      if (tryPinyin && pinyinIndex) {
+        const entry = pinyinIndex.get(song.id);
+        if (
+          entry &&
+          (matchesPinyinSlots(entry.title, compactQ) ||
+            matchesPinyinSlots(entry.artist, compactQ) ||
+            matchesPinyinSlots(entry.combined, compactQ))
+        ) {
+          return true;
+        }
+      }
+      return false;
     });
-  }, [singer, activeFilter, searchQuery]);
+  }, [singer, orderedSongs, activeFilter, searchQuery, pinyinIndex, recentAddedIds]);
 
   const hoveredSong = useMemo(
     () =>
@@ -328,7 +439,7 @@ export function App() {
   }, [filteredSongs]);
 
   const handleRandomPick = () => {
-    if (filteredSongs.length === 0) return;
+    if (filteredSongs.length === 0 || !singer) return;
     let steps = 0;
     const maxSteps = 10;
     const interval = window.setInterval(() => {
@@ -341,8 +452,9 @@ export function App() {
         if (el) {
           el.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
+        const command = formatSongCommand(singer.copyPrefix, pick);
         handleCopySong(pick);
-        showToast(`随机抽中「${pick.title}」，已复制点歌指令！`);
+        showToast(`随机抽中「${pick.title}」，已复制「${command}」！`);
         window.setTimeout(() => setHighlightedId(null), 2600);
       }
     }, 65);
@@ -350,16 +462,9 @@ export function App() {
 
   if (!singer) {
     return (
-      <SingerDirectory
-        singers={singers}
-        onOpenSinger={(target) => {
-          const slug = singerSlug(target.id);
-          window.history.pushState(null, '', `/${slug}`);
-          setActiveFilter(null);
-          setSearchQuery('');
-          setRouteState({ singerId: target.id, lockedByHost: false });
-        }}
-      />
+      <main role="status" className="grid min-h-screen place-items-center text-sm text-[var(--text-secondary)]">
+        {ready ? '暂时无法打开这份歌单' : '正在加载歌单…'}
+      </main>
     );
   }
 
@@ -482,9 +587,16 @@ export function App() {
               <input
                 type="text"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="搜歌"
-                aria-label="搜歌名、歌手或风格"
+                onFocus={() => setPinyinEnabled(true)}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  if (!pinyinEnabled && isAsciiInitialsQuery(next.trim().toLowerCase().replace(/\s+/g, ''))) {
+                    setPinyinEnabled(true);
+                  }
+                  setSearchQuery(next);
+                }}
+                placeholder="搜歌 / 首字母"
+                aria-label="搜歌名、歌手、首字母或风格"
                 className="min-w-0 w-full bg-transparent pl-2 text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none sm:w-40"
               />
               {searchQuery && (
@@ -538,7 +650,86 @@ export function App() {
 
       {/* ================= TACTILE FILTERS ================= */}
       <section className="relative z-10 mx-auto max-w-[1160px] px-5 pt-2 sm:px-8">
+        {recentAddedIds.size > 0 && (
+          <div
+            role="status"
+            className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl px-3.5 py-2 text-[12.5px]"
+            style={{
+              background: singer.theme.noticeGradient,
+              border: `1px solid ${singer.theme.noticeBorder}`,
+            }}
+          >
+            <div className="flex items-center gap-2 text-[var(--text-primary)]">
+              <Sparkles className="h-3.5 w-3.5 shrink-0" style={{ color: singer.theme.accent }} />
+              <span>
+                上次翻开这本歌册之后，又添了{' '}
+                <strong className="font-mono-num font-semibold" style={{ color: singer.theme.accent }}>
+                  {recentAddedIds.size}
+                </strong>{' '}
+                首新曲
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setActiveFilter(activeFilter === 'recent' ? null : 'recent')}
+                className="cursor-pointer rounded-full bg-white/85 px-2.5 py-0.5 text-[11.5px] font-medium transition-colors hover:bg-white"
+                style={{ color: singer.theme.accent }}
+              >
+                {activeFilter === 'recent' ? '查看全部' : '看看新曲'}
+              </button>
+              <button
+                type="button"
+                onClick={dismissRecentBanner}
+                className="cursor-pointer text-[11.5px] text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+              >
+                知道了
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="mt-3.5 flex flex-wrap items-center gap-1.5 py-0.5 sm:gap-2">
+          {featuredCount > 0 && (
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.95 }}
+              onClick={() => setActiveFilter(activeFilter === 'featured' ? null : 'featured')}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-all sm:px-3 sm:text-[12px]"
+              style={{
+                backgroundColor: activeFilter === 'featured' ? '#B4690E' : '#FFF6E5',
+                color: activeFilter === 'featured' ? '#FFFFFF' : '#B4690E',
+                boxShadow:
+                  activeFilter === 'featured' ? 'none' : 'inset 0 0 0 1px rgba(233,185,73,0.4)',
+                opacity: activeFilter && activeFilter !== 'featured' ? 0.45 : 1,
+              }}
+            >
+              <Star className="h-3 w-3 fill-current" />
+              <span>代表作</span>
+              <span className="font-mono-num text-[10.5px] opacity-80">{featuredCount}</span>
+            </motion.button>
+          )}
+
+          {recentAddedIds.size > 0 && (
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.95 }}
+              onClick={() => setActiveFilter(activeFilter === 'recent' ? null : 'recent')}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-all sm:px-3 sm:text-[12px]"
+              style={{
+                backgroundColor: activeFilter === 'recent' ? singer.theme.accent : 'rgba(255,255,255,0.82)',
+                color: activeFilter === 'recent' ? '#FFFFFF' : singer.theme.accent,
+                boxShadow:
+                  activeFilter === 'recent' ? 'none' : `inset 0 0 0 1px ${singer.theme.accent}40`,
+                opacity: activeFilter && activeFilter !== 'recent' ? 0.45 : 1,
+              }}
+            >
+              <Sparkles className="h-3 w-3" />
+              <span>本次上新</span>
+              <span className="font-mono-num text-[10.5px] opacity-80">{recentAddedIds.size}</span>
+            </motion.button>
+          )}
+
           {newSongCount > 0 && (
             <motion.button
               type="button"
@@ -715,7 +906,7 @@ export function App() {
       </footer>
 
       {/* ================= POSTER EXPORTER MODAL ================= */}
-      {qrOpen && <QrShareModal singer={singer} volume={singers.indexOf(singer) + 1} onClose={() => setQrOpen(false)} />}
+      {qrOpen && <QrShareModal singer={singer} volume={volume} onClose={() => setQrOpen(false)} />}
       <PosterExporterModal
         open={posterOpen}
         singer={singer}
@@ -748,7 +939,9 @@ export function App() {
             <span className="rounded-full bg-black/[0.045] px-2 py-0.5 text-[11px] text-[var(--text-secondary)]">
               {hoveredSong.style}
             </span>
-            <span className="text-[11px] text-[var(--text-secondary)]">点击复制点歌</span>
+            <span className="text-[11px] text-[var(--text-secondary)]">
+              点击复制「{formatSongCommand(singer.copyPrefix, hoveredSong)}」
+            </span>
           </motion.div>
         )}
       </AnimatePresence>

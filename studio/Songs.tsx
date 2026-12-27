@@ -6,6 +6,7 @@ import {
   Plus,
   Search,
   Sparkles,
+  Star,
   Trash2,
   Upload,
   X,
@@ -13,6 +14,7 @@ import {
 import { ALL_BADGE_TYPES, BILI_BADGE_META } from '../shared/badges';
 import { getStyleDotColor } from '../shared/styles';
 import { getSongPrices, matchesPrice, priceFields, priceLabel, previewImport, songBadges, sortSongsByLength } from '../shared/songs';
+import { isAsciiInitialsQuery, matchesPinyinSlots, toPinyinSlots } from '../shared/pinyin';
 import type { BiliBadgeType, SongItem } from '../src/types';
 
 const languages = { zh: '中文', ja: '日语', en: '英语' };
@@ -140,6 +142,7 @@ function SongForm({
       }))));
     }
     if (value('new') !== 'keep') patch.isNew = value('new') === 'yes';
+    if (value('featured') !== 'keep') patch.isFeatured = value('featured') === 'yes' ? true : undefined;
     if (batch) {
       const langVal = value('lang');
       if (langVal && langVal !== 'keep') patch.lang = langVal as SongItem['lang'];
@@ -305,6 +308,17 @@ function SongForm({
               <option value="no">取消新学</option>
             </select>
           </label>
+          <label className="field">
+            代表作置顶
+            <select
+              name="featured"
+              defaultValue={batch ? 'keep' : edit?.isFeatured ? 'yes' : 'no'}
+            >
+              {batch && <option value="keep">保持原样</option>}
+              <option value="no">普通曲目</option>
+              <option value="yes">标为代表作（置顶展示）</option>
+            </select>
+          </label>
         </div>
         <datalist id="styles">
           {styles.map((s) => (
@@ -414,6 +428,7 @@ export function Songs({
   const dockRef = useRef<HTMLDivElement>(null);
   const scrollOnPageRef = useRef(false);
 
+  const featuredCount = useMemo(() => songs.filter((s) => s.isFeatured).length, [songs]);
   const newCount = useMemo(() => songs.filter((s) => s.isNew).length, [songs]);
   const hasFreeSongs = useMemo(() => songs.some((s) => matchesPrice(s, 'free')), [songs]);
   const activeBadges = useMemo(() => songBadges(songs), [songs]);
@@ -427,10 +442,17 @@ export function Songs({
   useEffect(() => {
     if (filter === 'free' && !hasFreeSongs) setFilter('');
     else if (filter === 'new' && newCount === 0) setFilter('');
-    else if (filter && filter !== 'free' && filter !== 'new' && !activeBadges.includes(filter as BiliBadgeType)) {
+    else if (filter === 'featured' && featuredCount === 0) setFilter('');
+    else if (
+      filter &&
+      filter !== 'free' &&
+      filter !== 'new' &&
+      filter !== 'featured' &&
+      !activeBadges.includes(filter as BiliBadgeType)
+    ) {
       setFilter('');
     }
-  }, [filter, newCount, activeBadges, hasFreeSongs]);
+  }, [filter, newCount, featuredCount, activeBadges, hasFreeSongs]);
 
   useEffect(() => {
     if (styleFilter && !styleCounts.some(([st]) => st === styleFilter)) setStyleFilter('');
@@ -468,17 +490,36 @@ export function Songs({
     };
   }, [selected.size, dockMore, onDockHeight]);
 
-  const list = useMemo(
-    () =>
-      songs.filter(
-        (s) =>
-          (!lang || lang === s.lang) &&
-          (!styleFilter || styleFilter === s.style) &&
-          (!filter || (filter === 'new' ? s.isNew : matchesPrice(s, filter))) &&
-          [s.title, s.artist, s.style].join(' ').toLowerCase().includes(q.trim().toLowerCase())
-      ),
-    [songs, lang, styleFilter, filter, q]
-  );
+  const list = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    const compact = needle.replace(/\s+/g, '');
+    const tryPinyin = Boolean(compact) && isAsciiInitialsQuery(compact);
+    return songs.filter((s) => {
+      if (lang && lang !== s.lang) return false;
+      if (styleFilter && styleFilter !== s.style) return false;
+      if (filter) {
+        if (filter === 'new' && !s.isNew) return false;
+        if (filter === 'featured' && !s.isFeatured) return false;
+        if (filter !== 'new' && filter !== 'featured' && !matchesPrice(s, filter)) return false;
+      }
+      if (!needle) return true;
+      if ([s.title, s.artist, s.style].join(' ').toLowerCase().includes(needle)) return true;
+      if (tryPinyin) {
+        const titleSlots = toPinyinSlots(s.title);
+        if (matchesPinyinSlots(titleSlots, compact)) return true;
+        if (s.artist) {
+          const artistSlots = toPinyinSlots(s.artist);
+          if (
+            matchesPinyinSlots(artistSlots, compact) ||
+            matchesPinyinSlots([...titleSlots, ...artistSlots], compact)
+          ) {
+            return true;
+          }
+        }
+      }
+      return false;
+    });
+  }, [songs, lang, styleFilter, filter, q]);
 
   const styleGroups = useMemo(() => {
     const map = new Map<string, SongItem[]>();
@@ -502,7 +543,7 @@ export function Songs({
   const checkAll = list.length > 0 && visibleSelectedCount === list.length;
   const checkPage = pageItems.length > 0 && pageItems.every((s) => selected.has(s.id));
   const hasFilters = Boolean(q.trim() || lang || styleFilter || filter);
-  const showChipBar = newCount > 0 || activeBadges.length > 0;
+  const showChipBar = featuredCount > 0 || newCount > 0 || activeBadges.length > 0;
 
   function goPage(nextPage: number) {
     scrollOnPageRef.current = true;
@@ -605,6 +646,12 @@ export function Songs({
             )}
           </div>
           <div className="trackRight desktopOnly">
+            {s.isFeatured && (
+              <span className="featuredPill" title="代表作置顶">
+                <Star />
+                代表作
+              </span>
+            )}
             {s.isNew && (
               <span className="newPill" title="近期新学">
                 <i />
@@ -612,7 +659,7 @@ export function Songs({
               </span>
             )}
             {gifts}
-            {!batchMode && !prices.length && !s.isNew && <span className="editHint">编辑</span>}
+            {!batchMode && !prices.length && !s.isNew && !s.isFeatured && <span className="editHint">编辑</span>}
           </div>
         </div>
 
@@ -620,6 +667,12 @@ export function Songs({
         <div className="mobileSub">
           <span className="mobileMeta">{mobileMetaText}</span>
           <span className="mobileBadges">
+            {s.isFeatured && (
+              <span className="featuredPill">
+                <Star />
+                代表作
+              </span>
+            )}
             {s.isNew && (
               <span className="newPill">
                 <i />
@@ -730,6 +783,20 @@ export function Songs({
 
       {showChipBar && (
         <div className="chipBar">
+          {featuredCount > 0 && (
+            <button
+              type="button"
+              className={'filterChip featuredChip' + (filter === 'featured' ? ' active' : filter ? ' dim' : '')}
+              onClick={() => {
+                setFilter(filter === 'featured' ? '' : 'featured');
+                setPage(1);
+              }}
+            >
+              <Star style={{ width: 12, height: 12, fill: 'currentColor' }} />
+              <span>代表作</span>
+              <span>{featuredCount}</span>
+            </button>
+          )}
           {newCount > 0 && (
             <button
               type="button"
@@ -899,6 +966,9 @@ export function Songs({
             <button type="button" className="btn sm" onClick={() => quickPatch({ isNew: true }, '标为新学')}>
               标新学
             </button>
+            <button type="button" className="btn sm" onClick={() => quickPatch({ isFeatured: true }, '设为代表作')}>
+              标代表作
+            </button>
             <button type="button" className="btn danger sm" onClick={() => remove(selected)}>
               批量删除
             </button>
@@ -936,6 +1006,13 @@ export function Songs({
                     onClick={() => quickPatch({ isNew: true }, '标为新学')}
                   >
                     标为新学
+                  </button>
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    onClick={() => quickPatch({ isFeatured: true }, '设为代表作')}
+                  >
+                    设为代表作
                   </button>
                   <button
                     type="button"

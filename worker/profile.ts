@@ -108,6 +108,7 @@ export function normalize(input: SingerProfile, id: string) {
       artist: field(s.artist ?? '').trim() || undefined,
       style: field(s.style, 60, true).trim(),
       isNew: s.isNew === true || undefined,
+      isFeatured: s.isFeatured === true || undefined,
     };
     if (s.prices !== undefined) check(Array.isArray(s.prices) && s.prices.length <= ALL_BADGE_TYPES.length);
     const tags = getSongPrices(s).map((tag) => {

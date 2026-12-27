@@ -2,6 +2,7 @@ import { JSDOM } from 'jsdom';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readFileSync, readdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
+import { transformWithEsbuild } from 'vite';
 import { SINGERS } from '../src/data/singers';
 
 async function until(condition: () => unknown, message: string) {
@@ -98,9 +99,29 @@ export async function loginUI(mf: any, credential: { url: string; password: stri
   }
 }
 
-function viewerScript() {
-  const script = readdirSync('dist/assets').find((s) => /^index-.*\.js$/.test(s))!;
-  return readFileSync('dist/assets/' + script, 'utf8');
+// JSDOM's eval cannot import ESM. Keep dynamic imports lazy and execute the real built chunks.
+async function runViewer(w: JSDOM['window']) {
+  const files = readdirSync('dist/assets').filter((name) => name.endsWith('.js'));
+  const code = new Map<string, string>();
+  for (const file of files) {
+    const source = readFileSync('dist/assets/' + file, 'utf8');
+    const result = await transformWithEsbuild(source, file, {
+      format: 'cjs', supported: { 'dynamic-import': false },
+    });
+    code.set('./' + file, result.code);
+  }
+  const modules = new Map<string, { exports: unknown }>();
+  function load(file: string): unknown {
+    if (!modules.has(file)) {
+      assert.ok(code.has(file), file);
+      const mod = { exports: {} };
+      modules.set(file, mod);
+      w.Function('module', 'exports', 'require', code.get(file)!)(mod, mod.exports, load);
+    }
+    return modules.get(file)!.exports;
+  }
+  load('./' + files.find((s) => /^index-.*\.js$/.test(s)));
+  return () => Array.from(modules.keys()).filter((file) => file.includes('Songs-'));
 }
 
 export async function crimsonRoutesUI() {
@@ -112,10 +133,18 @@ export async function crimsonRoutesUI() {
     const w = dom.window;
     w.HTMLCanvasElement.prototype.getContext = () => null;
     w.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {} });
-    w.fetch = async () => Response.json({ version: '', singers: [] });
+    const requests: string[] = [];
+    w.fetch = async (path: string) => {
+      requests.push(path);
+      return Response.json({ version: '', singers: [] });
+    };
     try {
-      w.eval(viewerScript());
+      const loadedSongs = await runViewer(w);
       await until(() => w.location.href === expected, 'clean Crimson Shrine URL');
+      assert.deepEqual(requests, [new URL(url).hostname.startsWith('linsuyue.')
+        ? '/api/catalog' : '/api/catalog?slug=linsuyue']);
+      assert.equal(loadedSongs().length, 1);
+      assert.match(loadedSongs()[0], /\/linsuyueSongs-/);
       assert.equal(w.document.title, '林粟月sky · 专属歌单');
       assert.equal(w.document.querySelectorAll('[data-song-id^="linsuyue-"]').length, 444);
       assert.equal(w.document.querySelectorAll('[data-song-id]').length, 444);
@@ -132,6 +161,52 @@ export async function crimsonRoutesUI() {
   }
 }
 
+export async function directoryUI() {
+  const dom = new JSDOM('<div id="root"></div>', {
+    url: 'http://localhost:8787/',
+    runScripts: 'outside-only',
+    pretendToBeVisual: true,
+  });
+  const w = dom.window;
+  w.HTMLCanvasElement.prototype.getContext = () => null;
+  w.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {} });
+  const requests: string[] = [];
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => { finish = resolve; });
+  w.fetch = async (path: string) => {
+    requests.push(path);
+    if (requests.length === 1) return pending; // Simulate a late response after changing routes.
+    return Response.json({ version: '', singers: [] });
+  };
+  try {
+    const loadedSongs = await runViewer(w);
+    await until(() => w.document.querySelector('a[href="/moxy"]'), 'static directory');
+    assert.deepEqual(requests, []);
+    assert.deepEqual(loadedSongs(), []);
+    w.document.querySelector<HTMLAnchorElement>('a[href="/moxy"]')!.click();
+    await until(() => requests.length === 1, 'first singer requested');
+    w.history.pushState(null, '', '/?singer=koi');
+    w.dispatchEvent(new w.Event('popstate'));
+    await until(() => w.document.title.includes('霖桑koi'), 'Koi fallback');
+    assert.deepEqual(requests, ['/api/catalog?slug=moxy', '/api/catalog?slug=linsang']);
+    assert.equal(w.location.pathname, '/linsang');
+    assert.equal(w.document.querySelectorAll('[data-song-id^="koi-"]').length, 1004);
+    finish(Response.json({ version: '', singers: [] }));
+    await delay(30);
+    assert.equal(loadedSongs().length, 1);
+    assert.match(loadedSongs()[0], /\/koiSongs-/);
+    w.history.pushState(null, '', '/#yogurt');
+    w.dispatchEvent(new w.Event('popstate'));
+    await until(() => w.document.title.includes('酸奶Moxy_'), 'Moxy fallback');
+    assert.equal(w.location.pathname, '/moxy');
+    assert.equal(w.document.querySelectorAll('[data-song-id]').length, 192);
+    assert.equal(loadedSongs().length, 2);
+    assert.match(loadedSongs()[1], /\/moxySongs-/);
+  } finally {
+    w.close();
+  }
+}
+
 export async function viewerUI() {
   const dom = new JSDOM('<div id="root"></div>', {
     url: 'https://moxy.vsinglist.top/xxx?singer=koi',
@@ -142,12 +217,22 @@ export async function viewerUI() {
     d = w.document;
   let version = 1,
     checks = 0,
-    loads = 0;
+    loads = 0,
+    now = Date.now(),
+    offline = false;
+  w.Date.now = () => now;
+  let poll: (() => Promise<void>) | undefined;
+  const schedule = w.setInterval.bind(w);
+  w.setInterval = (fn: any, ms: number) => {
+    if (ms === 150_000) poll = fn;
+    return schedule(fn, ms);
+  };
   w.HTMLCanvasElement.prototype.getContext = () => null;
   w.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {} });
   w.fetch = async (path: string) => {
     if (path === '/api/version') {
       checks++;
+      if (offline) throw new Error('offline');
       return Response.json({ version });
     }
     loads++;
@@ -163,8 +248,10 @@ export async function viewerUI() {
     return Response.json({ version, singers: [profile] });
   };
   try {
-    w.eval(viewerScript());
+    const loadedSongs = await runViewer(w);
     await until(() => d.title.includes('版本1'), 'viewer fetched catalog');
+    assert.ok(poll);
+    assert.deepEqual(loadedSongs(), []);
     assert.equal(w.location.href, 'https://moxy.vsinglist.top/');
     assert.equal(d.querySelector('.dossier'), null);
     const input = d.querySelector('input')!;
@@ -175,11 +262,38 @@ export async function viewerUI() {
       .click();
     await until(() => d.querySelectorAll('[data-song-id]').length === 1, 'search and free filter');
     d.dispatchEvent(new w.Event('visibilitychange'));
+    w.dispatchEvent(new w.Event('focus'));
+    assert.equal(checks, 0);
+    now += 150_000;
+    Object.defineProperty(d, 'visibilityState', { configurable: true, value: 'hidden' });
+    await poll();
+    w.dispatchEvent(new w.Event('focus'));
+    assert.equal(checks, 0);
+    Object.defineProperty(d, 'visibilityState', { configurable: true, value: 'visible' });
+    d.dispatchEvent(new w.Event('visibilitychange'));
+    w.dispatchEvent(new w.Event('focus'));
     await until(() => checks === 1, 'visibility version check');
     await delay(30);
+    w.dispatchEvent(new w.Event('focus'));
+    assert.equal(checks, 1);
     assert.equal(loads, 1);
+    offline = true;
+    now += 150_000;
+    await poll();
+    now += 20_000;
+    w.dispatchEvent(new w.Event('focus'));
+    assert.equal(checks, 2);
+    now += 10_000;
+    await poll();
+    now += 30_000;
+    await poll();
+    assert.equal(checks, 3);
+    assert.equal(loads, 1);
+    assert.deepEqual(loadedSongs(), []);
+    offline = false;
+    now += 30_000;
     version++;
-    d.dispatchEvent(new w.Event('visibilitychange'));
+    w.dispatchEvent(new w.Event('focus'));
     await until(
       () => d.title.includes('版本2') && d.querySelector('[data-song-id=a]')?.textContent?.includes('画2'),
       'catalog refreshed'
@@ -187,7 +301,99 @@ export async function viewerUI() {
     assert.equal(d.querySelector('input')!.value, '画');
     assert.equal(d.querySelectorAll('[data-song-id]').length, 1);
     assert.equal(loads, 2);
+    assert.deepEqual(loadedSongs(), []);
   } finally {
     w.close();
+  }
+}
+
+export async function newFeaturesUI() {
+  const customProfile = {
+    ...SINGERS[0],
+    songs: [
+      { id: 'old-1', title: '天后', artist: '陈势安', lang: 'zh' as const, style: '流行' },
+      { id: 'old-2', title: '牵丝戏', artist: '银临', lang: 'zh' as const, style: '古风', isFeatured: true },
+      { id: 'new-3', title: '起风了', artist: '买辣椒也用券', lang: 'zh' as const, style: '流行', isNew: true },
+    ],
+  };
+
+  // 1. Returning visitor: recent-added banner, featured pin, pinyin search, copy command with artist
+  const dom = new JSDOM('<div id="root"></div>', {
+    url: 'https://moxy.vsinglist.top/',
+    runScripts: 'outside-only',
+    pretendToBeVisual: true,
+  });
+  const w = dom.window;
+  const d = w.document;
+  w.HTMLCanvasElement.prototype.getContext = () => null;
+  w.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {} });
+  let copiedText = '';
+  Object.defineProperty(w.navigator, 'clipboard', {
+    configurable: true,
+    value: {
+      writeText: async (text: string) => {
+        copiedText = text;
+      },
+    },
+  });
+  w.localStorage.setItem('daylight:seen:moxy', JSON.stringify({ ids: ['old-1', 'old-2'], updatedAt: 1 }));
+  w.fetch = async (path: string) => {
+    if (path === '/api/catalog') return Response.json({ version: 'moxy.2', volume: 1, singers: [customProfile] });
+    return Response.json({ version: 'moxy.2', volume: 1 });
+  };
+  try {
+    await runViewer(w);
+    await until(() => d.querySelectorAll('[data-song-id]').length === 3, 'loaded custom songs');
+    // Featured song is pinned first
+    assert.equal(d.querySelector('[data-song-id]')?.getAttribute('data-song-id'), 'old-2');
+    // Recent-added notice appears for returning visitor with 1 new song
+    await until(() => d.body.textContent?.includes('又添了 1 首新曲'), 'recent-added notice');
+    // Click song with artist copies "点歌 天后-陈势安"
+    d.querySelector<HTMLButtonElement>('[data-song-id="old-1"]')!.click();
+    await until(() => copiedText === '点歌 天后-陈势安', 'copied command with artist');
+    // Pinyin initials search finds 天后 via "th" and 陈势安 via "csa"
+    const input = d.querySelector('input')!;
+    const setInput = (val: string) => {
+      Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, 'value')!.set!.call(input, val);
+      input.dispatchEvent(new w.Event('input', { bubbles: true }));
+    };
+    setInput('th');
+    await until(() => d.querySelectorAll('[data-song-id]').length === 1, 'pinyin title match');
+    assert.equal(d.querySelector('[data-song-id]')?.getAttribute('data-song-id'), 'old-1');
+    setInput('csa');
+    await until(() => d.querySelectorAll('[data-song-id]').length === 1, 'pinyin artist match');
+    assert.equal(d.querySelector('[data-song-id]')?.getAttribute('data-song-id'), 'old-1');
+    setInput('');
+    await until(() => d.querySelectorAll('[data-song-id]').length === 3, 'clear search');
+    // Dismiss recent notice updates localStorage
+    Array.from(d.querySelectorAll('button')).find((b) => b.textContent === '知道了')!.click();
+    await until(() => !d.body.textContent?.includes('又添了 1 首新曲'), 'dismissed recent notice');
+    assert.ok(w.localStorage.getItem('daylight:seen:moxy')?.includes('new-3'));
+  } finally {
+    w.close();
+  }
+
+  // 2. OBS transparent widget route stays on /obs and renders widget without redirecting
+  const obsDom = new JSDOM('<div id="root"></div>', {
+    url: 'https://moxy.vsinglist.top/obs?layout=compact',
+    runScripts: 'outside-only',
+    pretendToBeVisual: true,
+  });
+  const ow = obsDom.window;
+  ow.HTMLCanvasElement.prototype.getContext = () => null;
+  ow.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {} });
+  ow.fetch = async (path: string) => {
+    if (path === '/api/catalog') return Response.json({ version: 'moxy.2', volume: 1, singers: [customProfile] });
+    return Response.json({ version: 'moxy.2', volume: 1 });
+  };
+  try {
+    await runViewer(ow);
+    await until(() => ow.document.querySelector('aside[aria-label*="OBS"]'), 'OBS widget mounted');
+    assert.equal(ow.location.pathname, '/obs');
+    assert.equal(ow.document.documentElement.style.background, 'transparent');
+    assert.ok(ow.document.body.textContent?.includes('3 首曲目'));
+    assert.ok(ow.document.body.textContent?.includes('1 首代表作'));
+  } finally {
+    ow.close();
   }
 }

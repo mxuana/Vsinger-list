@@ -170,6 +170,11 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
         </div>
 
         <div className="flex max-w-[46%] shrink-0 flex-wrap items-center justify-end gap-1">
+          {song.isFeatured && (
+            <span className="inline-flex items-center rounded-full bg-[#FFF4E0] px-1.5 py-[1px] text-[9.5px] font-semibold text-[#B4690E]">
+              ★代表作
+            </span>
+          )}
           {song.isNew && (
             <span className="inline-flex items-center rounded-full bg-[#E8F8F0] px-1.5 py-[1px] text-[9.5px] font-semibold text-[#1D8A5E]">
               新学

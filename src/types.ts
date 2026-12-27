@@ -22,6 +22,7 @@ export interface SongItem {
   price?: SongPriceTag;
   prices?: SongPriceTag[];
   isNew?: boolean;
+  isFeatured?: boolean;
 }
 
 export interface SingerTheme {

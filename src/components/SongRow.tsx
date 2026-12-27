@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Check } from 'lucide-react';
+import { Check, Star } from 'lucide-react';
 import { SongItem } from '../types';
 import { getSongPrices } from '../../shared/songs';
 import { SongBadges } from './BiliBadge';
@@ -109,6 +109,16 @@ export const SongRow: React.FC<SongRowProps> = React.memo(
             </span>
           ) : (
             <>
+              {song.isFeatured && (
+                <span
+                  className="inline-flex items-center gap-0.5 rounded-full bg-[#FFF4E0] px-1.5 py-[2px] text-[10px] font-semibold tracking-wide text-[#B4690E] ring-1 ring-[#E9B949]/35"
+                  title="主播代表作"
+                >
+                  <Star className="h-2.5 w-2.5 fill-current" />
+                  <span>代表作</span>
+                </span>
+              )}
+
               {song.isNew && (
                 <span
                   className="inline-flex items-center gap-1 rounded-full bg-[#E8F8F0] px-1.5 py-[2px] text-[10px] font-semibold tracking-wide text-[#1D8A5E]"
@@ -121,7 +131,7 @@ export const SongRow: React.FC<SongRowProps> = React.memo(
 
               <SongBadges song={song} />
 
-              {isHovered && !getSongPrices(song).length && !song.isNew && (
+              {isHovered && !getSongPrices(song).length && !song.isNew && !song.isFeatured && (
                 <span className="inline-flex h-3 items-end gap-[2px] pr-0.5" aria-hidden="true">
                   {[0.5, 1, 0.7].map((h, i) => (
                     <span
