@@ -245,6 +245,7 @@ function Songbook({ slug, lockedByHost }: { slug: string; lockedByHost: boolean 
   const [scrolledPastHero, setScrolledPastHero] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const [shuffleSpin, setShuffleSpin] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const [posterOpen, setPosterOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
@@ -312,11 +313,12 @@ function Songbook({ slug, lockedByHost }: { slug: string; lockedByHost: boolean 
   };
 
   const handleCopySong = useCallback(
-    async (song: SongItem) => {
+    async (song: SongItem, silent = false) => {
       if (!singer) return;
       const command = formatSongCommand(singer.copyPrefix, song);
       await copyText(command);
       setCopiedId(song.id);
+      if (!silent) showToast(`已复制「${command}」`);
       window.setTimeout(() => {
         setCopiedId((prev) => (prev === song.id ? null : prev));
       }, 1300);
@@ -444,6 +446,7 @@ function Songbook({ slug, lockedByHost }: { slug: string; lockedByHost: boolean 
 
   const handleRandomPick = () => {
     if (filteredSongs.length === 0 || !singer) return;
+    setShuffleSpin((n) => n + 1);
     let steps = 0;
     const maxSteps = 10;
     const interval = window.setInterval(() => {
@@ -457,7 +460,7 @@ function Songbook({ slug, lockedByHost }: { slug: string; lockedByHost: boolean 
           el.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
         const command = formatSongCommand(singer.copyPrefix, pick);
-        handleCopySong(pick);
+        handleCopySong(pick, true);
         showToast(`随机抽中「${pick.title}」，已复制「${command}」！`);
         window.setTimeout(() => setHighlightedId(null), 2600);
       }
@@ -586,8 +589,8 @@ function Songbook({ slug, lockedByHost }: { slug: string; lockedByHost: boolean 
           </div>
 
           <div className="flex w-full items-center gap-2 sm:w-auto sm:gap-5">
-            <label className="relative flex min-w-0 flex-1 items-center rounded-full bg-black/[0.035] px-2 py-1 transition-colors focus-within:bg-white focus-within:ring-1 focus-within:ring-[var(--accent)]/40 sm:px-3">
-              <Search className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+            <label className="relative flex min-w-0 flex-1 items-center rounded-full bg-black/[0.035] px-2 py-1 transition-all duration-200 focus-within:bg-white focus-within:shadow-[0_2px_12px_rgba(35,40,52,0.06)] focus-within:ring-1 focus-within:ring-[var(--accent)]/40 sm:w-44 sm:flex-initial sm:px-3 sm:focus-within:w-56">
+              <Search className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" />
               <input
                 type="text"
                 value={searchQuery}
@@ -601,17 +604,23 @@ function Songbook({ slug, lockedByHost }: { slug: string; lockedByHost: boolean 
                 }}
                 placeholder="搜歌 / 首字母"
                 aria-label="搜歌名、歌手、首字母或风格"
-                className="min-w-0 w-full bg-transparent pl-2 text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none sm:w-40"
+                className="min-w-0 w-full bg-transparent pl-2 text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none"
               />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="cursor-pointer text-[var(--text-secondary)]"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              )}
+              <AnimatePresence>
+                {searchQuery && (
+                  <motion.button
+                    type="button"
+                    initial={{ opacity: 0, scale: 0.6 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.6 }}
+                    transition={{ duration: 0.14 }}
+                    onClick={() => setSearchQuery('')}
+                    className="cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  >
+                    <X className="h-3 w-3" />
+                  </motion.button>
+                )}
+              </AnimatePresence>
             </label>
 
             <motion.button
@@ -621,7 +630,15 @@ function Songbook({ slug, lockedByHost }: { slug: string; lockedByHost: boolean 
               onClick={handleRandomPick}
               className="inline-flex cursor-pointer items-center gap-1.5 text-[13px] text-[var(--text-primary)] transition-colors hover:text-[var(--accent)]"
             >
-              <Shuffle className="h-3.5 w-3.5" />
+              <motion.span
+                key={shuffleSpin}
+                initial={{ rotate: 0 }}
+                animate={{ rotate: shuffleSpin ? 360 : 0 }}
+                transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+                className="inline-flex"
+              >
+                <Shuffle className="h-3.5 w-3.5" />
+              </motion.span>
               <span className="hidden sm:inline">随机一首</span>
             </motion.button>
 
@@ -671,50 +688,62 @@ function Songbook({ slug, lockedByHost }: { slug: string; lockedByHost: boolean 
 
       {/* ================= TACTILE FILTERS ================= */}
       <section className="relative z-10 mx-auto max-w-[1160px] px-5 pt-2 sm:px-8">
-        {recentAddedIds.size > 0 && (
-          <div
-            role="status"
-            className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl px-3.5 py-2 text-[12.5px]"
-            style={{
-              background: singer.theme.noticeGradient,
-              border: `1px solid ${singer.theme.noticeBorder}`,
-            }}
-          >
-            <div className="flex items-center gap-2 text-[var(--text-primary)]">
-              <Sparkles className="h-3.5 w-3.5 shrink-0" style={{ color: singer.theme.accent }} />
-              <span>
-                上次翻开这本歌册之后，又添了{' '}
-                <strong className="font-mono-num font-semibold" style={{ color: singer.theme.accent }}>
-                  {recentAddedIds.size}
-                </strong>{' '}
-                首新曲
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setActiveFilter(activeFilter === 'recent' ? null : 'recent')}
-                className="cursor-pointer rounded-full bg-white/85 px-2.5 py-0.5 text-[11.5px] font-medium transition-colors hover:bg-white"
-                style={{ color: singer.theme.accent }}
+        <AnimatePresence>
+          {recentAddedIds.size > 0 && (
+            <motion.div
+              key="recent-added-banner"
+              role="status"
+              initial={{ opacity: 0, y: -8, height: 0, marginTop: 0 }}
+              animate={{ opacity: 1, y: 0, height: 'auto', marginTop: 12 }}
+              exit={{ opacity: 0, y: -6, height: 0, marginTop: 0 }}
+              transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+              className="overflow-hidden"
+            >
+              <div
+                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl px-3.5 py-2 text-[12.5px]"
+                style={{
+                  background: singer.theme.noticeGradient,
+                  border: `1px solid ${singer.theme.noticeBorder}`,
+                }}
               >
-                {activeFilter === 'recent' ? '查看全部' : '看看新曲'}
-              </button>
-              <button
-                type="button"
-                onClick={dismissRecentBanner}
-                className="cursor-pointer text-[11.5px] text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
-              >
-                知道了
-              </button>
-            </div>
-          </div>
-        )}
+                <div className="flex items-center gap-2 text-[var(--text-primary)]">
+                  <Sparkles className="h-3.5 w-3.5 shrink-0" style={{ color: singer.theme.accent }} />
+                  <span>
+                    上次翻开这本歌册之后，又添了{' '}
+                    <strong className="font-mono-num font-semibold" style={{ color: singer.theme.accent }}>
+                      {recentAddedIds.size}
+                    </strong>{' '}
+                    首新曲
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setActiveFilter(activeFilter === 'recent' ? null : 'recent')}
+                    className="cursor-pointer rounded-full bg-white/85 px-2.5 py-0.5 text-[11.5px] font-medium transition-all hover:-translate-y-0.5 hover:bg-white active:scale-95"
+                    style={{ color: singer.theme.accent }}
+                  >
+                    {activeFilter === 'recent' ? '查看全部' : '看看新曲'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={dismissRecentBanner}
+                    className="cursor-pointer text-[11.5px] text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+                  >
+                    知道了
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <div className="mt-3.5 flex flex-wrap items-center gap-1.5 py-0.5 sm:gap-2">
           {featuredCount > 0 && (
             <motion.button
               type="button"
-              whileTap={{ scale: 0.95 }}
+              whileHover={{ y: -1 }}
+              whileTap={{ scale: 0.94 }}
               onClick={() => setActiveFilter(activeFilter === 'featured' ? null : 'featured')}
               className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-all sm:px-3 sm:text-[12px]"
               style={{
@@ -861,7 +890,13 @@ function Songbook({ slug, lockedByHost }: { slug: string; lockedByHost: boolean 
               )}
             </motion.div>
           ) : viewMode === 'length' ? (
-            <div className={`relative z-10 ${songGrid}`}>
+            <motion.div
+              key="view-length"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+              className={`relative z-10 ${songGrid}`}
+            >
               {isLargeCatalog ? (
                 filteredSongs.map((song) => (
                   <SongRow
@@ -896,9 +931,15 @@ function Songbook({ slug, lockedByHost }: { slug: string; lockedByHost: boolean 
                   ))}
                 </AnimatePresence>
               )}
-            </div>
+            </motion.div>
           ) : (
-            <div className="relative z-10 space-y-10">
+            <motion.div
+              key="view-style"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+              className="relative z-10 space-y-10"
+            >
               {styleGroups.map(([styleName, songs]) => (
                 <motion.section
                   key={styleName}
@@ -934,7 +975,7 @@ function Songbook({ slug, lockedByHost }: { slug: string; lockedByHost: boolean 
                   </div>
                 </motion.section>
               ))}
-            </div>
+            </motion.div>
           )}
         </LayoutGroup>
       </main>

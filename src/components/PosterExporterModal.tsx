@@ -415,9 +415,17 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
                       <button
                         type="button"
                         onClick={() => setShuffleSeed((n) => n + 1)}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[var(--text-primary)] ring-1 ring-black/10 hover:bg-black/[0.03]"
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[var(--text-primary)] ring-1 ring-black/10 transition-transform hover:-translate-y-0.5 hover:bg-black/[0.03] active:scale-95"
                       >
-                        <Shuffle className="h-3 w-3" />
+                        <motion.span
+                          key={shuffleSeed}
+                          initial={{ rotate: 0 }}
+                          animate={{ rotate: shuffleSeed ? 360 : 0 }}
+                          transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+                          className="inline-flex"
+                        >
+                          <Shuffle className="h-3 w-3" />
+                        </motion.span>
                         <span>换一批</span>
                       </button>
                     )}
@@ -487,7 +495,11 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
                   }}
                 >
                   {exportKind === 'tonight' ? (
-                    <div
+                    <motion.div
+                      key={`tonight-${tonightPreset}-${shuffleSeed}`}
+                      initial={{ opacity: 0, y: 8, scale: 0.985 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
                       ref={posterRef}
                       className="song-poster"
                       style={{
@@ -591,10 +603,14 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
                           </svg>
                         </div>
                       </div>
-                    </div>
+                    </motion.div>
                   ) : (
                   /* === ACTUAL UNSCALED 920px EXPORTED HD POSTER DOM === */
-                  <div
+                  <motion.div
+                    key={`full-${posterMode}`}
+                    initial={{ opacity: 0.4, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
                     ref={posterRef}
                     className="song-poster"
                     style={{
@@ -745,7 +761,7 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
                         TOTAL {songs.length} SONGS · {singer.theme.seasonLabel}
                       </span>
                     </div>
-                  </div>
+                  </motion.div>
                   )}
                 </div>
               </div>

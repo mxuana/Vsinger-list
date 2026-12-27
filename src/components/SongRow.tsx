@@ -43,6 +43,17 @@ export const SongRow: React.FC<SongRowProps> = React.memo(
 
     const innerContent = (
       <>
+        {isCopied && (
+          <span
+            aria-hidden="true"
+            className="copy-sweep pointer-events-none absolute inset-0 rounded-xl"
+            style={{
+              backgroundColor: `${accent}24`,
+              boxShadow: `inset 0 0 0 1px ${accent}55`,
+            }}
+          />
+        )}
+
         {/* Magnetic Shared-Layout Spotlight Pill (small catalogs) OR instant CSS glow (1000+ catalogs) */}
         {!disableLayoutAnim && (isHovered || isHighlighted) && (
           <motion.span
@@ -102,10 +113,11 @@ export const SongRow: React.FC<SongRowProps> = React.memo(
         <div className="relative z-10 flex max-w-[46%] shrink-0 flex-wrap items-center justify-end gap-1">
           {isCopied ? (
             <span
-              className="inline-flex items-center gap-1 text-[11.5px] font-medium"
-              style={{ color: accent }}
+              className="check-pop inline-flex items-center gap-1 rounded-full px-1.5 py-[2px] text-[11px] font-medium"
+              style={{ color: accent, backgroundColor: `${accent}16` }}
             >
-              <Check className="h-3.5 w-3.5 stroke-[2.4]" />
+              <Check className="h-3 w-3 stroke-[2.6]" />
+              <span>已复制</span>
             </span>
           ) : (
             <>
@@ -161,7 +173,7 @@ export const SongRow: React.FC<SongRowProps> = React.memo(
           onClick={() => onSelect(song)}
           onPointerEnter={() => onHover(song.id)}
           onPointerLeave={() => onHover(null)}
-          className="song-cell-opt group relative flex min-h-[40px] w-full py-1 cursor-pointer items-center justify-between rounded-xl px-2.5 text-left outline-none select-none transition-colors duration-150 active:scale-[0.985]"
+          className="song-cell-opt group relative flex min-h-[40px] w-full py-1 cursor-pointer items-center justify-between rounded-xl px-2.5 text-left outline-none select-none transition-all duration-150 hover:translate-x-[2px] active:scale-[0.98]"
           style={{
             backgroundColor: isHighlighted ? `${accent}20` : isHovered ? accentSoft : 'transparent',
             boxShadow: isHighlighted ? `inset 0 0 0 1.5px ${accent}66` : 'none',

@@ -85,6 +85,7 @@ export function ObsWidget({
   const card = (
     <aside
       aria-label={`${singer.name} OBS 透明水彩挂件`}
+      className={standalone ? 'obs-float subtle-enter' : 'subtle-enter'}
       style={{
         width: isCompact ? 248 : 496,
         maxWidth: '100%',
@@ -119,6 +120,7 @@ export function ObsWidget({
             }}
           >
             <span
+              className="soft-pulse"
               style={{
                 width: 6,
                 height: 6,
@@ -190,6 +192,7 @@ export function ObsWidget({
               }}
             >
               <span
+                className="soft-pulse"
                 style={{
                   width: 6,
                   height: 6,

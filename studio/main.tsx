@@ -869,6 +869,7 @@ function App() {
               </div>
             )}
 
+            <div key={profile.id + ':' + page} className="pagePane">
             {page === 0 && (
               <Songs
                 key={profile.id}
@@ -1157,6 +1158,7 @@ function App() {
                 </div>
               </section>
             )}
+            </div>
           </div>
         </div>
       )}
