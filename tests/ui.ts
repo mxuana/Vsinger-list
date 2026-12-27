@@ -49,15 +49,16 @@ export async function loginUI(mf: any, credential: { url: string; password: stri
       await until(() => document.querySelector('h1')?.textContent === '霖桑koi', 'switch singer');
       assert.equal(document.querySelector('main')!.style.getPropertyValue('--accent'), '#3B5E91');
     } else {
-      const button = (text: string) =>
-        Array.from(document.querySelectorAll('button')).find((b: any) => b.textContent === text)!;
+      const button = (text: string, root: ParentNode = document) =>
+        Array.from(root.querySelectorAll('button')).find((b: any) => b.textContent === text)!;
       button('新增曲目').click();
       await until(() => document.querySelector('dialog input[name=title]'), 'open song form');
-      document.querySelector('dialog input[name=title]')!.value = '测试歌曲';
-      button('SC').click();
-      await until(() => document.querySelector('input[name=amount]'), 'SC amount field');
-      document.querySelector('input[name=amount]')!.value = '85';
-      button('应用到草稿').click();
+      const dlg = document.querySelector('dialog')!;
+      dlg.querySelector<HTMLInputElement>('input[name=title]')!.value = '测试歌曲';
+      button('SC', dlg).click();
+      await until(() => dlg.querySelector('input[name=amount]'), 'SC amount field');
+      dlg.querySelector<HTMLInputElement>('input[name=amount]')!.value = '85';
+      button('应用到草稿', dlg).click();
       await until(() => document.querySelector('h2 small')?.textContent === '193', 'draft add song');
       const search = document.querySelector('input[type=search]')!;
       Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(

@@ -1,6 +1,18 @@
-import { useEffect, useState, type CSSProperties, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ArrowRight, Check, Disc3, History, LogOut, Radio, Save } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  Check,
+  Copy,
+  History,
+  LogOut,
+  MoreHorizontal,
+  Radio,
+  RotateCcw,
+  Save,
+  Search,
+} from 'lucide-react';
 import type { SingerProfile, SingerTheme } from '../src/types';
 import { PRESET_THEMES } from '../shared/themes';
 import { Modal, Songs } from './Songs';
@@ -23,10 +35,13 @@ type EventRow = {
   count?: number;
 };
 type Credentials = { url?: string; password?: string; id?: string };
+type ToastState = { text: string; kind: 'ok' | 'err'; canUndo?: boolean } | null;
+
 const challenge = document.querySelector<HTMLMetaElement>('meta[name=challenge]')!.content;
 const pages = ['歌单', '歌手资料', '历史快照', '修改密码', '总管理员'];
 const date = (stamp: number) => new Date(stamp * 1000).toLocaleString('zh-CN', { hour12: false });
 let csrf = challenge;
+
 async function api<T>(path: string, body?: object): Promise<T> {
   const response = await fetch('/api/' + path, {
     method: body ? 'POST' : 'GET',
@@ -42,78 +57,138 @@ async function api<T>(path: string, body?: object): Promise<T> {
   if (!response.ok) throw new Error(value.error || '操作失败，请稍后重试');
   return value;
 }
+
+function darkenHex(hex: string, factor = 0.82): string {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return hex;
+  const n = parseInt(clean, 16);
+  const r = Math.max(0, Math.round(((n >> 16) & 255) * factor));
+  const g = Math.max(0, Math.round(((n >> 8) & 255) * factor));
+  const b = Math.max(0, Math.round((n & 255) * factor));
+  return '#' + [r, g, b].map((c) => c.toString(16).padStart(2, '0')).join('');
+}
+
 function palette(theme: SingerTheme) {
   const [a, b, c] = theme.causticColors;
+  const darkAccent = theme.accent.toLowerCase() === '#3b5e91' ? theme.accent : darkenHex(theme.accent, 0.8);
   return {
     '--paper': theme.bgPage,
     '--accent': theme.accent,
+    '--btn-accent': darkAccent,
+    '--accent-ink': darkAccent,
     '--soft': theme.accentSoft,
     '--wash': theme.noticeGradient,
     '--edge': theme.noticeBorder,
     '--disc': theme.discGradient || theme.discTint,
-    '--a': a + '75',
-    '--b': b + '60',
-    '--c': c + '50',
+    '--a': a + '68',
+    '--b': b + '55',
+    '--c': c + '48',
   } as CSSProperties;
 }
-function Avatar({ avatar, name }: { avatar?: string; name: string }) {
+
+async function copyToClipboard(text: string, container?: HTMLElement | null): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fall through to execCommand inside current top-layer container
+  }
+  try {
+    const host = container || document.body;
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    host.appendChild(ta);
+    ta.focus();
+    ta.select();
+    const ok = Boolean(document.execCommand('copy'));
+    host.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function Avatar({ avatar, name, sm }: { avatar?: string; name: string; sm?: boolean }) {
   return (
-    <span className="avatar">
+    <span className={'avatar' + (sm ? ' sm' : '')}>
       {avatar ? <img src={avatar} alt="" referrerPolicy="no-referrer" /> : name.slice(0, 1)}
     </span>
   );
 }
+
 function Details({ profile, update }: { profile: SingerProfile; update: (value: SingerProfile) => void }) {
-  const fields = [
-    ['name', '歌手名称', 60],
-    ['subtitle', '副标题', 200],
-    ['bio', '简介', 1000],
-    ['radioLabel', '小广播标题', 200],
-    ['announcement', '公告', 2000],
-    ['spaceUrl', 'B 站主页链接', 1000],
-    ['avatar', '头像地址（/avatars/ 或 HTTPS）', 1000],
-    ['copyPrefix', '点歌前缀（保留尾部空格）', 100],
-  ] as const;
+  const field = (
+    key: keyof Pick<
+      SingerProfile,
+      'name' | 'subtitle' | 'bio' | 'radioLabel' | 'announcement' | 'spaceUrl' | 'avatar' | 'copyPrefix'
+    >,
+    label: string,
+    maxLength: number,
+    multiline = false
+  ) => {
+    const props = {
+      maxLength,
+      value: profile[key] ?? '',
+      onChange: (e: { target: { value: string } }) => update({ ...profile, [key]: e.target.value }),
+    };
+    return (
+      <label className="field" key={key}>
+        {label}
+        {multiline ? <textarea rows={3} {...props} /> : <input {...props} />}
+      </label>
+    );
+  };
+
   return (
-    <>
-      <h2>歌手资料</h2>
-      <div className="grid">
-        {fields.map(([key, label, maxLength]) => {
-          const props = {
-            maxLength,
-            value: profile[key] ?? '',
-            onChange: (e: { target: { value: string } }) => update({ ...profile, [key]: e.target.value }),
-          };
-          return (
-            <label key={key}>
-              {label}
-              {maxLength > 200 && key !== 'spaceUrl' && key !== 'avatar' ? (
-                <textarea rows={3} {...props} />
-              ) : (
-                <input {...props} />
-              )}
-            </label>
-          );
-        })}
-      </div>
-      <h3>画册主题</h3>
-      <div className="row">
-        {PRESET_THEMES.map((t) => (
-          <button
-            key={t.id}
-            aria-pressed={t.theme.accent === profile.theme.accent}
-            onClick={() => update({ ...profile, theme: t.theme })}
-          >
-            <i style={{ background: t.theme.accent }} />
-            {t.name}
-          </button>
-        ))}
-      </div>
-      <div className="wash">
-        <Radio /> {profile.radioLabel}
-        <p>{profile.announcement}</p>
-      </div>
-    </>
+    <div className="sheetGrid">
+      <section className="sheet">
+        <h2>基本资料</h2>
+        <div className="formGrid">
+          {field('name', '歌手名称', 60)}
+          {field('subtitle', '副标题', 200)}
+          {field('spaceUrl', 'B 站主页链接', 1000)}
+          {field('avatar', '头像地址（/avatars/ 或 HTTPS）', 1000)}
+          {field('copyPrefix', '点歌前缀（保留尾部空格）', 100)}
+        </div>
+        {field('bio', '个人简介', 1000, true)}
+      </section>
+
+      <section className="sheet">
+        <h2>直播间广播与公告</h2>
+        <div className="formGrid">{field('radioLabel', '小广播标题', 200)}</div>
+        {field('announcement', '公告内容', 2000, true)}
+        <div className="wash">
+          <div className="row" style={{ gap: 6 }}>
+            <Radio />
+            <strong>{profile.radioLabel || '直播间小广播'}</strong>
+          </div>
+          <p>{profile.announcement || '暂无公告'}</p>
+        </div>
+      </section>
+
+      <section className="sheet">
+        <h2>画册主题外观</h2>
+        <div className="row">
+          {PRESET_THEMES.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              className="btn"
+              aria-pressed={t.theme.accent === profile.theme.accent}
+              onClick={() => update({ ...profile, theme: t.theme })}
+            >
+              <span className="swatch" style={{ background: t.theme.accent }} />
+              {t.name}
+            </button>
+          ))}
+        </div>
+      </section>
+    </div>
   );
 }
 
@@ -121,13 +196,24 @@ function App() {
   const [identity, setIdentity] = useState<Identity>({});
   const [singers, setSingers] = useState<Singer[]>([]);
   const [record, setRecord] = useState<RecordData>();
-  const [dirty, setDirty] = useState(false),
-    [busy, setBusy] = useState(false);
-  const [page, setPage] = useState(0),
-    [message, notify] = useState('');
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [page, setPage] = useState(0);
+  const [toast, setToast] = useState<ToastState>(null);
+  const [loginError, setLoginError] = useState('');
   const [events, setEvents] = useState<EventRow[]>([]);
   const [preview, setPreview] = useState<RecordData>();
+  const [previewSearch, setPreviewSearch] = useState('');
   const [secrets, show] = useState<Credentials>();
+  const [copiedSecret, setCopiedSecret] = useState('');
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [dockHeight, setDockHeight] = useState(0);
+
+  const busyRef = useRef(false);
+  const undoRef = useRef<SingerProfile | null>(null);
+  const toastTimerRef = useRef<number | undefined>(undefined);
+
   const admin = identity.role === 'admin';
   const profile = record?.profile;
   const theme =
@@ -138,25 +224,47 @@ function App() {
   const prefix = profile ? base(profile.id) : '';
   const discard = () => !dirty || confirm('当前草稿还没有发布，确定放弃修改？');
 
-  async function run(work: () => Promise<void>) {
-    if (busy) return;
+  const notify = useCallback((text: string, kind: 'ok' | 'err' = 'ok', canUndo = false) => {
+    window.clearTimeout(toastTimerRef.current);
+    if (!text) {
+      setToast(null);
+      return;
+    }
+    setToast({ text, kind, canUndo });
+    if (kind === 'ok') {
+      toastTimerRef.current = window.setTimeout(() => setToast(null), canUndo ? 5000 : 2600);
+    }
+  }, []);
+
+  async function run(work: () => Promise<void>, opts?: { isPublish?: boolean }) {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
-    notify('');
+    if (opts?.isPublish) setPublishing(true);
+    setLoginError('');
     try {
       await work();
     } catch (e) {
-      notify(e instanceof Error ? e.message : '请稍后重试');
+      const msg = e instanceof Error ? e.message : '请稍后重试';
+      if (!record) setLoginError(msg);
+      else notify(msg, 'err');
     } finally {
+      busyRef.current = false;
       setBusy(false);
+      if (opts?.isPublish) setPublishing(false);
     }
   }
+
   async function load(id: string) {
     const result = await api<RecordData>(base(id) + 'profile');
     setRecord(result);
     setDirty(false);
+    undoRef.current = null;
     setPage(0);
     setPreview(undefined);
+    setMoreOpen(false);
   }
+
   async function identify(password?: string) {
     const result = await api<Identity>('session', password === undefined ? undefined : { password });
     setIdentity(result);
@@ -169,9 +277,11 @@ function App() {
       setRecord(await api<RecordData>('admin/singers/' + list[0].id + '/profile'));
     } else setRecord(await api<RecordData>('me/profile'));
   }
+
   useEffect(() => {
     void run(() => identify());
   }, []);
+
   useEffect(() => {
     if (!dirty) return;
     const guard = (e: BeforeUnloadEvent) => {
@@ -182,51 +292,76 @@ function App() {
     return () => window.removeEventListener('beforeunload', guard);
   }, [dirty]);
 
-  function update(value: SingerProfile) {
+  function update(value: SingerProfile, summary?: string, undoable = false) {
+    if (undoable && record) undoRef.current = record.profile;
+    else undoRef.current = null;
     setRecord({ version: record!.version, profile: value });
     setDirty(true);
-    notify('');
+    if (summary) notify(summary, 'ok', undoable);
   }
+
+  function handleUndo() {
+    if (busyRef.current || !undoRef.current || !record) return;
+    setRecord({ version: record.version, profile: undoRef.current });
+    undoRef.current = null;
+    notify('已撤销上一次草稿修改');
+  }
+
   function publish(version?: number) {
-    if (version && !confirm('将歌单与资料恢复到 v' + version + '，替换当前草稿并发布为新版本？')) return;
-    void run(async () => {
-      const next = await api<RecordData>(prefix + (version ? 'restore' : 'profile'), {
-        expectedVersion: record!.version,
-        ...(version ? { version } : { profile }),
-      });
-      setRecord(next);
-      setDirty(false);
-      setPreview(undefined);
-      setSingers(singers.map((s) => (s.id === next.profile.id ? { ...s, name: next.profile.name } : s)));
-      notify('已发布 · v' + next.version);
-      if (page === 2) setEvents(await api(prefix + 'history'));
-    });
+    if (
+      version &&
+      !confirm('将当前歌单与资料恢复到 v' + version + '（未保存草稿将被覆盖），并发布为新版本？')
+    )
+      return;
+    void run(
+      async () => {
+        const next = await api<RecordData>(prefix + (version ? 'restore' : 'profile'), {
+          expectedVersion: record!.version,
+          ...(version ? { version } : { profile }),
+        });
+        setRecord(next);
+        setDirty(false);
+        undoRef.current = null;
+        setPreview(undefined);
+        setSingers((prev) => prev.map((s) => (s.id === next.profile.id ? { ...s, name: next.profile.name } : s)));
+        notify('已发布到线上 · v' + next.version);
+        if (page === 2) setEvents(await api(prefix + 'history'));
+      },
+      { isPublish: true }
+    );
   }
+
   async function open(index: number) {
+    setMoreOpen(false);
     if (index === 2 || index === 4)
       setEvents(await api<EventRow[]>(index === 2 ? prefix + 'history' : 'admin/audit'));
     setPage(index);
   }
+
   function accountAction(path: string, name?: string) {
     const own = path === 'admin/rotate';
     if (
       name === undefined &&
       !confirm(
-        '将立即撤销' +
-          (own ? '管理员本人' : profile?.name) +
-          '的所有会话并使旧' +
-          (path.endsWith('reset') ? '密码' : '入口') +
-          '失效，继续？'
+        own
+          ? '危险操作：即将轮换总管理员本人入口！旧链接与当前登录将立即失效，确认继续？'
+          : '将立即撤销「' +
+              profile?.name +
+              '」的所有会话并使旧' +
+              (path.endsWith('reset') ? '密码' : '入口') +
+              '失效，继续？'
       )
     )
       return;
     void run(async () => {
       const result = await api<Credentials>(path, { name });
+      setCopiedSecret('');
       show(result);
       if (result.id) setSingers(await api('admin/singers'));
       if (!own) setEvents(await api('admin/audit'));
     });
   }
+
   function passwordForm(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget,
@@ -235,30 +370,46 @@ function App() {
       if (!profile) return identify(String(data.get('password')));
       await api('password', Object.fromEntries(data));
       form.reset();
-      notify('密码已更新，其他会话已退出');
+      notify('密码已更新，其他设备会话已退出');
     });
   }
-  const notice = message && (
-    <div role="status" className="notice">
-      {message}
-      <button aria-label="关闭提示" onClick={() => notify('')}>
-        ×
-      </button>
-    </div>
-  );
+
+  const shellStyle = { '--dock-h': dockHeight + 'px' } as CSSProperties;
+
   return (
-    <main style={palette(theme)}>
+    <main style={{ ...palette(theme), ...shellStyle }}>
       <div className="water" />
-      {notice}
+      {toast && (
+        <div role="status" className={'notice' + (toast.kind === 'err' ? ' err' : '')}>
+          <span>{toast.text}</span>
+          {toast.canUndo && undoRef.current && (
+            <button type="button" className="btn sm" disabled={busy} onClick={handleUndo}>
+              撤销
+            </button>
+          )}
+          <button
+            type="button"
+            className="noticeClose"
+            aria-label="关闭提示"
+            onClick={() => notify('')}
+          >
+            ×
+          </button>
+        </div>
+      )}
+
       {!record || !profile ? (
         <div className="center">
-          <article className="card login">
-            <div className="eyebrow">DAYLIGHT RECORD · STUDIO</div>
+          <article className="login">
+            <div className="eyebrow">
+              <span className="eyebrowDot" />
+              <span>DAYLIGHT RECORD · STUDIO</span>
+            </div>
             <div className="vinyl">
               <Avatar name={identity.info?.name || '白'} avatar={identity.info?.avatar} />
             </div>
             <h1>{identity.info?.name || '白昼声场'}</h1>
-            <p>创作者工作台</p>
+            <p className="loginSubtitle">创作者工作台</p>
             {identity.info ? (
               <form onSubmit={passwordForm}>
                 <input
@@ -271,236 +422,419 @@ function App() {
                   required
                   maxLength={256}
                 />
-                <button className="primary" disabled={busy}>
-                  {busy ? '请稍候…' : '进入工作台'}
+                {loginError && <p className="loginError">{loginError}</p>}
+                <button className="btn primary" disabled={busy}>
+                  {busy ? '正在验证…' : '进入工作台'}
                   <ArrowRight />
                 </button>
               </form>
             ) : (
-              <button disabled={busy} onClick={() => location.reload()}>
+              <button type="button" className="btn" disabled={busy} onClick={() => location.reload()}>
                 {busy ? '正在载入…' : '重新载入'}
               </button>
             )}
           </article>
         </div>
       ) : (
-        <fieldset disabled={busy} className="wrap">
-          <div className="line">
-            <span className="eyebrow">
-              <Disc3 /> DAYLIGHT RECORD · STUDIO
-            </span>
-            <div className="row">
-              {admin && (
-                <select
-                  aria-label="切换主播"
-                  value={profile.id}
-                  onChange={(e) => {
-                    const id = e.target.value;
-                    if (discard()) void run(() => load(id));
-                  }}
+        <div className="shell" aria-busy={busy} inert={busy || undefined}>
+          {/* Layer 1: Compact Stage Header */}
+          <div className="container stageHead">
+            <header className="heroBar">
+              <div className="heroIdentity">
+                <Avatar {...profile} sm />
+                <div className="heroText">
+                  <div className="eyebrow">
+                    <span className="eyebrowDot" />
+                    <span>DAYLIGHT RECORD · STUDIO</span>
+                  </div>
+                  <div className="heroTitleRow">
+                    <h1>{profile.name || '未命名'}</h1>
+                    <span className={'statusPill' + (dirty ? ' dirty' : '')}>
+                      <span className="statusDot" />
+                      {dirty ? '草稿未发布' : '已同步'} · v{record.version}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="row">
+                {admin && (
+                  <select
+                    aria-label="切换主播"
+                    value={profile.id}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      if (discard()) void run(() => load(id));
+                    }}
+                  >
+                    {singers.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} · {s.slug}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                <button
+                  type="button"
+                  className="btn primary"
+                  disabled={!dirty || busy}
+                  onClick={() => publish()}
                 >
-                  {singers.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} · {s.slug}
-                    </option>
-                  ))}
-                </select>
-              )}
-              <button
-                onClick={() => {
-                  if (discard())
-                    void run(async () => {
-                      await api('logout', {});
-                      setDirty(false);
-                      location.replace('/');
-                    });
-                }}
-              >
-                <LogOut />
-                退出
-              </button>
+                  <Save />
+                  {publishing ? '发布中…' : '保存并发布'}
+                </button>
+
+                <div className="menuWrap">
+                  <button
+                    type="button"
+                    className="btn ghost iconOnly"
+                    aria-label="更多操作"
+                    aria-expanded={moreOpen}
+                    onClick={() => setMoreOpen((v) => !v)}
+                  >
+                    <MoreHorizontal />
+                  </button>
+                  {moreOpen && (
+                    <div className="popMenu">
+                      <button
+                        type="button"
+                        className="btn ghost sm"
+                        onClick={() => {
+                          setMoreOpen(false);
+                          if (discard()) void run(() => load(profile.id));
+                        }}
+                      >
+                        <RotateCcw />
+                        重新载入线上版
+                      </button>
+                      <button
+                        type="button"
+                        className="btn ghost danger sm"
+                        onClick={() => {
+                          setMoreOpen(false);
+                          if (discard())
+                            void run(async () => {
+                              await api('logout', {});
+                              setDirty(false);
+                              location.replace('/');
+                            });
+                        }}
+                      >
+                        <LogOut />
+                        退出工作台
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </header>
+          </div>
+
+          {/* Layer 2: True Sticky 44px Underline Nav */}
+          <div className="stickyNav">
+            <div className="container stickyInner">
+              <nav className="tabs">
+                {pages.slice(0, admin ? 5 : 4).map((name, i) => (
+                  <button
+                    key={name}
+                    type="button"
+                    className="tabBtn"
+                    aria-pressed={page === i}
+                    onClick={() => void run(() => open(i))}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </nav>
             </div>
           </div>
-          <header className="line">
-            <div className="row">
-              <Avatar {...profile} />
-              <div>
-                <h1>{profile.name || '未命名'}</h1>
-                <small>创作者工作台 · {profile.theme.seasonLabel}</small>
-              </div>
-            </div>
-            <div className="row">
-              <span>
-                {dirty ? '草稿未发布' : '已发布'} · v{record.version}
-              </span>
-              <button
-                onClick={() => {
-                  if (discard()) void run(() => load(profile.id));
-                }}
-              >
-                重新载入
-              </button>
-              <button className="primary" disabled={!dirty} onClick={() => publish()}>
-                <Save />
-                保存并发布
-              </button>
-            </div>
-          </header>
-          <nav className="row">
-            {pages.slice(0, admin ? 5 : 4).map((name, i) => (
-              <button key={name} aria-pressed={page === i} onClick={() => void run(() => open(i))}>
-                {name}
-              </button>
-            ))}
-          </nav>
-          <article className="card">
+
+          {/* Layer 3: Main Workspace Content */}
+          <div className="container contentArea">
             {page === 0 && (
               <Songs
                 key={profile.id}
                 songs={profile.songs}
-                update={(songs) => update({ ...profile, songs })}
+                accent={profile.theme.accent}
+                update={(songs, summary, undoable) => update({ ...profile, songs }, summary, undoable)}
+                onDockHeight={setDockHeight}
               />
             )}
-            {page === 1 && <Details profile={profile} update={update} />}
+
+            {page === 1 && <Details profile={profile} update={(p) => update(p)} />}
+
             {page === 3 && (
-              <form className="narrow" onSubmit={passwordForm}>
-                <h2>修改本人密码</h2>
-                <p>成功后其他设备将自动退出。</p>
-                <label>
-                  当前密码
-                  <input
-                    name="oldPassword"
-                    type="password"
-                    autoComplete="current-password"
-                    maxLength={256}
-                    required
-                  />
-                </label>
-                <label>
-                  新密码
-                  <input
-                    name="password"
-                    type="password"
-                    autoComplete="new-password"
-                    placeholder="至少 12 位"
-                    minLength={12}
-                    maxLength={256}
-                    required
-                  />
-                </label>
-                <button className="primary">
-                  <Check />
-                  确认修改
-                </button>
-              </form>
-            )}
-            {page === 4 && (
-              <>
-                <h2>主播与入口</h2>
-                <div className="wash">
-                  <h3>
-                    {profile.name} · {singers.find((s) => s.id === profile.id)?.slug}.vsinglist.top
-                  </h3>
-                  <div className="row">
-                    <button onClick={() => accountAction(prefix + 'reset')}>重置主播密码</button>
-                    <button onClick={() => accountAction(prefix + 'rotate')}>轮换主播入口</button>
-                    <button onClick={() => accountAction('admin/rotate')}>轮换管理员本人入口</button>
-                  </div>
-                </div>
-                <form
-                  className="row"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    accountAction('admin/singers', String(new FormData(e.currentTarget).get('name')));
-                  }}
-                >
-                  <input
-                    aria-label="新主播名称"
-                    placeholder="新主播名称"
-                    required
-                    maxLength={60}
-                    name="name"
-                  />
-                  <button className="primary">新增主播并生成入口</button>
+              <section className="sheet">
+                <form className="stack narrow" onSubmit={passwordForm}>
+                  <h2>修改本人密码</h2>
+                  <p>修改成功后，其他设备上的登录会话将自动退出。</p>
+                  <label className="field">
+                    当前密码
+                    <input
+                      name="oldPassword"
+                      type="password"
+                      autoComplete="current-password"
+                      maxLength={256}
+                      required
+                    />
+                  </label>
+                  <label className="field">
+                    新密码
+                    <input
+                      name="password"
+                      type="password"
+                      autoComplete="new-password"
+                      placeholder="至少 12 位"
+                      minLength={12}
+                      maxLength={256}
+                      required
+                    />
+                  </label>
+                  <button className="btn primary" disabled={busy}>
+                    <Check />
+                    确认修改
+                  </button>
                 </form>
-              </>
+              </section>
             )}
-            {(page === 2 || page === 4) && (
-              <>
-                <h2>
-                  <History /> {page === 2 ? '历史快照' : '操作审计 · 最近 200 条'}
-                </h2>
-                {events.map((row, i) => (
-                  <div key={i} className="line event">
-                    <div>
-                      <strong>
-                        {row.version && 'v' + row.version + ' · '}
-                        {row.action}
-                      </strong>
-                      <small>
-                        {date(row.created_at)} · {row.actor} · {row.target ?? row.count + ' 首'}
-                      </small>
-                    </div>
-                    {row.version && (
+
+            {page === 4 && (
+              <div className="sheetGrid">
+                <section className="sheet">
+                  <h2>当前主播账号 · {profile.name}</h2>
+                  <div className="wash">
+                    <div className="line">
+                      <strong>{singers.find((s) => s.id === profile.id)?.slug}.vsinglist.top</strong>
                       <div className="row">
                         <button
-                          onClick={() =>
-                            void run(async () => setPreview(await api(prefix + 'history/' + row.version)))
-                          }
+                          type="button"
+                          className="btn sm"
+                          onClick={() => accountAction(prefix + 'reset')}
                         >
-                          查看
+                          重置主播密码
                         </button>
                         <button
-                          disabled={row.version === record.version}
-                          onClick={() => publish(row.version)}
+                          type="button"
+                          className="btn sm"
+                          onClick={() => accountAction(prefix + 'rotate')}
                         >
-                          恢复并发布
+                          轮换主播入口
                         </button>
                       </div>
-                    )}
+                    </div>
                   </div>
-                ))}
-              </>
+                  <form
+                    className="row"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      accountAction('admin/singers', String(new FormData(e.currentTarget).get('name')));
+                    }}
+                  >
+                    <label className="field" style={{ flex: '1 1 220px' }}>
+                      <input
+                        aria-label="新主播名称"
+                        placeholder="输入新主播名称，创建独立歌单与隐藏入口"
+                        required
+                        maxLength={60}
+                        name="name"
+                      />
+                    </label>
+                    <button className="btn primary">新增主播并生成入口</button>
+                  </form>
+                </section>
+
+                <section className="sheet dangerZone">
+                  <h3 className="row" style={{ gap: 6 }}>
+                    <AlertTriangle />
+                    <span>危险操作区 · 管理员本人入口</span>
+                  </h3>
+                  <p style={{ margin: 0 }}>
+                    轮换后旧链接与当前登录立即失效，请务必立即保存弹窗中展示的新链接。
+                  </p>
+                  <div>
+                    <button
+                      type="button"
+                      className="btn danger sm"
+                      onClick={() => accountAction('admin/rotate')}
+                    >
+                      轮换总管理员本人入口
+                    </button>
+                  </div>
+                </section>
+              </div>
             )}
-          </article>
-        </fieldset>
+
+            {(page === 2 || page === 4) && (
+              <section className="sheet" style={page === 4 ? { marginTop: 16 } : undefined}>
+                <h2 className="row" style={{ gap: 8 }}>
+                  <History />
+                  <span>{page === 2 ? '历史快照' : '操作审计 · 最近 200 条'}</span>
+                </h2>
+                <div>
+                  {events.map((row, i) => {
+                    const prevCount = page === 2 ? events[i + 1]?.count : undefined;
+                    const delta =
+                      row.count !== undefined && prevCount !== undefined ? row.count - prevCount : null;
+                    return (
+                      <div key={i} className="eventRow">
+                        <div>
+                          <strong>
+                            {row.version && 'v' + row.version + ' · '}
+                            {row.action}
+                          </strong>
+                          {delta !== null && delta !== 0 && (
+                            <span className="diffTag">
+                              {delta > 0 ? '+' + delta : delta} 首
+                            </span>
+                          )}
+                          <small>
+                            {date(row.created_at)} · {row.actor} · {row.target ?? row.count + ' 首'}
+                          </small>
+                        </div>
+                        {row.version && (
+                          <div className="row">
+                            <button
+                              type="button"
+                              className="btn sm"
+                              onClick={() =>
+                                void run(async () => {
+                                  setPreviewSearch('');
+                                  setPreview(await api(prefix + 'history/' + row.version));
+                                })
+                              }
+                            >
+                              查看
+                            </button>
+                            <button
+                              type="button"
+                              className="btn sm"
+                              disabled={row.version === record.version}
+                              onClick={() => publish(row.version)}
+                            >
+                              恢复并发布
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+          </div>
+        </div>
       )}
+
       {preview && (
         <Modal
           title={'v' + preview.version + ' · ' + preview.profile.name}
           close={() => setPreview(undefined)}
         >
-          <p>{preview.profile.subtitle}</p>
-          <p>{preview.profile.bio}</p>
+          <p style={{ margin: 0 }}>{preview.profile.subtitle}</p>
           <div className="wash">
-            {preview.profile.radioLabel} · {preview.profile.announcement}
+            <strong>{preview.profile.radioLabel}</strong>
+            <p>{preview.profile.announcement}</p>
           </div>
-          <p>
-            {preview.profile.spaceUrl} · {preview.profile.theme.seasonLabel} · 点歌前缀「
-            {preview.profile.copyPrefix}」
-          </p>
-          {preview.profile.songs.map((s) => (
-            <p key={s.id}>
-              {s.title} · {s.artist} · {s.style} · {s.price?.label || '免费'}
-            </p>
-          ))}
+          <div className="searchBox" style={{ maxWidth: 'none' }}>
+            <Search />
+            <input
+              type="search"
+              placeholder={'在 ' + preview.profile.songs.length + ' 首历史曲目中搜索…'}
+              value={previewSearch}
+              onChange={(e) => setPreviewSearch(e.target.value)}
+            />
+          </div>
+          <div className="previewList" style={{ maxHeight: 240 }}>
+            {preview.profile.songs
+              .filter((s) =>
+                [s.title, s.artist, s.style]
+                  .join(' ')
+                  .toLowerCase()
+                  .includes(previewSearch.trim().toLowerCase())
+              )
+              .map((s) => (
+                <div key={s.id} style={{ padding: '5px 0', borderBottom: '1px solid var(--line)' }}>
+                  <strong>{s.title}</strong> · {s.artist || '—'} · {s.style} · {s.price?.label || '免费'}
+                </div>
+              ))}
+          </div>
+          <div className="modalFoot">
+            <small>共 {preview.profile.songs.length} 首曲目</small>
+            <div className="row">
+              <button type="button" className="btn sm" onClick={() => setPreview(undefined)}>
+                关闭
+              </button>
+              <button
+                type="button"
+                className="btn primary sm"
+                disabled={preview.version === record?.version}
+                onClick={() => publish(preview.version)}
+              >
+                恢复此版本并发布
+              </button>
+            </div>
+          </div>
         </Modal>
       )}
+
       {secrets && (
-        <Modal title="请立即安全保存" close={() => show(undefined)}>
-          <p>以下信息只显示一次。轮换管理员入口后请使用新链接重新登录。</p>
+        <Modal title="请立即安全保存（仅显示一次）" close={() => show(undefined)} locked>
+          <p style={{ margin: 0 }}>
+            以下敏感凭据关闭后无法再次查看。若轮换了管理员本人入口，请保存新链接后使用新链接重新登录。
+          </p>
+          {copiedSecret === 'fail' && (
+            <p className="loginError" role="alert">
+              自动复制失败，请手动全选下方内容复制并保存
+            </p>
+          )}
           {secrets.url && (
-            <label>
-              专属入口
-              <textarea readOnly rows={2} value={secrets.url} onFocus={(e) => e.target.select()} />
+            <label className="field">
+              专属隐藏入口链接
+              <div className="secretField">
+                <textarea readOnly rows={2} value={secrets.url} onFocus={(e) => e.target.select()} />
+                <button
+                  type="button"
+                  className="btn sm"
+                  onClick={async (e) => {
+                    const dlg = e.currentTarget.closest('dialog');
+                    const ok = await copyToClipboard(secrets.url!, dlg);
+                    setCopiedSecret(ok ? 'url' : 'fail');
+                  }}
+                >
+                  <Copy />
+                  {copiedSecret === 'url' ? '已复制' : '复制'}
+                </button>
+              </div>
             </label>
           )}
           {secrets.password && (
-            <label>
+            <label className="field">
               新密码
-              <input readOnly value={secrets.password} onFocus={(e) => e.target.select()} />
+              <div className="secretField">
+                <input readOnly value={secrets.password} onFocus={(e) => e.target.select()} />
+                <button
+                  type="button"
+                  className="btn sm"
+                  onClick={async (e) => {
+                    const dlg = e.currentTarget.closest('dialog');
+                    const ok = await copyToClipboard(secrets.password!, dlg);
+                    setCopiedSecret(ok ? 'pwd' : 'fail');
+                  }}
+                >
+                  <Copy />
+                  {copiedSecret === 'pwd' ? '已复制' : '复制'}
+                </button>
+              </div>
             </label>
           )}
+          <div className="modalFoot">
+            <span />
+            <button type="button" className="btn primary" onClick={() => show(undefined)}>
+              <Check />
+              我已安全保存，关闭
+            </button>
+          </div>
         </Modal>
       )}
     </main>
