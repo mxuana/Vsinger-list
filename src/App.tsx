@@ -207,14 +207,23 @@ export function App() {
     };
   }, [validIds]);
 
-  // Sync page theme tokens & document title cleanly (no ?singer= query clutter on dedicated subdomains)
+  // Sync page theme tokens, document title, and enforce clean canonical URL
   useEffect(() => {
     if (!singer) return;
     const root = document.documentElement;
     root.style.setProperty('--bg-page', singer.theme.bgPage);
     root.style.setProperty('--accent', singer.theme.accent);
     document.title = `${singer.name} · 专属歌单`;
-  }, [singer]);
+
+    if (routeState.lockedByHost) {
+      if (window.location.pathname !== '/' || window.location.search || window.location.hash) {
+        window.history.replaceState(null, '', '/');
+      }
+    } else if (window.location.search || window.location.hash) {
+      const slug = SINGER_CANONICAL_SLUG[singer.id] || singer.id;
+      window.history.replaceState(null, '', `/${slug}`);
+    }
+  }, [singer, routeState.lockedByHost]);
 
   useEffect(() => {
     const onScroll = () => setScrolledPastHero(window.scrollY > 260);
