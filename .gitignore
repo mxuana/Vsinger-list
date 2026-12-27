@@ -6,3 +6,9 @@ dist/
 *.log
 .DS_Store
 Thumbs.db
+
+.wrangler/
+.dev.vars*
+worker/generated/
+*.sql
+!migrations/*.sql

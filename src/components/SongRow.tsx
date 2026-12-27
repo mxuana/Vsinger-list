@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Check, Pencil } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { SongItem } from '../types';
 import { BILI_BADGE_META } from './BiliBadge';
 
@@ -37,9 +37,6 @@ interface SongRowProps {
   isHovered: boolean;
   isHighlighted: boolean;
   isCopied: boolean;
-  editMode?: boolean;
-  selectMode?: boolean;
-  isSelected?: boolean;
   disableLayoutAnim?: boolean;
   onHover: (id: string | null) => void;
   onSelect: (song: SongItem) => void;
@@ -59,9 +56,6 @@ export const SongRow: React.FC<SongRowProps> = React.memo(
     isHovered,
     isHighlighted,
     isCopied,
-    editMode = false,
-    selectMode = false,
-    isSelected = false,
     disableLayoutAnim = false,
     onHover,
     onSelect,
@@ -72,21 +66,16 @@ export const SongRow: React.FC<SongRowProps> = React.memo(
     const innerContent = (
       <>
         {/* Magnetic Shared-Layout Spotlight Pill (small catalogs) OR instant CSS glow (1000+ catalogs) */}
-        {!disableLayoutAnim && (isHovered || isHighlighted || isSelected) && (
+        {!disableLayoutAnim && (isHovered || isHighlighted) && (
           <motion.span
-            layoutId={isSelected ? undefined : 'song-magnetic-pill'}
+            layoutId={'song-magnetic-pill'}
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 rounded-xl"
             style={{
-              backgroundColor: isSelected
-                ? `${accent}1A`
-                : isHighlighted
-                  ? `${accent}20`
-                  : accentSoft,
-              boxShadow:
-                isSelected || isHighlighted
-                  ? `inset 0 0 0 1.5px ${accent}66`
-                  : '0 3px 12px rgba(35, 40, 52, 0.04)',
+              backgroundColor: isHighlighted ? `${accent}20` : accentSoft,
+              boxShadow: isHighlighted
+                ? `inset 0 0 0 1.5px ${accent}66`
+                : '0 3px 12px rgba(35, 40, 52, 0.04)',
             }}
             transition={{
               type: 'spring',
@@ -97,30 +86,18 @@ export const SongRow: React.FC<SongRowProps> = React.memo(
           />
         )}
 
-        {/* Left: Multi-Select Checkbox OR Delicate Style Jewel Dot + Title + Artist */}
+        {/* Left: Delicate Style Jewel Dot + Title + Artist */}
         <div className="relative z-10 flex min-w-0 flex-1 items-center gap-2 pr-1.5">
-          {selectMode ? (
-            <span
-              className="flex h-4 w-4 shrink-0 items-center justify-center rounded-md border transition-colors"
-              style={{
-                backgroundColor: isSelected ? accent : '#FFFFFF',
-                borderColor: isSelected ? accent : 'rgba(35,40,52,0.22)',
-              }}
-            >
-              {isSelected && <Check className="h-3 w-3 stroke-[2.6] text-white" />}
-            </span>
-          ) : (
-            <span
-              aria-hidden="true"
-              className="h-[5px] w-[5px] shrink-0 rounded-full transition-transform duration-150"
-              style={{
-                backgroundColor: dotColor,
-                opacity: isHovered || isHighlighted ? 1 : 0.48,
-                transform: isHovered || isHighlighted ? 'scale(1.35)' : 'scale(1)',
-                boxShadow: isHovered || isHighlighted ? `0 0 8px ${dotColor}99` : 'none',
-              }}
-            />
-          )}
+          <span
+            aria-hidden="true"
+            className="h-[5px] w-[5px] shrink-0 rounded-full transition-transform duration-150"
+            style={{
+              backgroundColor: dotColor,
+              opacity: isHovered || isHighlighted ? 1 : 0.48,
+              transform: isHovered || isHighlighted ? 'scale(1.35)' : 'scale(1)',
+              boxShadow: isHovered || isHighlighted ? `0 0 8px ${dotColor}99` : 'none',
+            }}
+          />
 
           <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
             <span
@@ -192,7 +169,7 @@ export const SongRow: React.FC<SongRowProps> = React.memo(
                 </span>
               )}
 
-              {!editMode && isHovered && !badgeMeta && !song.isNew && (
+              {isHovered && !badgeMeta && !song.isNew && (
                 <span className="inline-flex h-3 items-end gap-[2px] pr-0.5" aria-hidden="true">
                   {[0.5, 1, 0.7].map((h, i) => (
                     <span
@@ -207,13 +184,6 @@ export const SongRow: React.FC<SongRowProps> = React.memo(
                     />
                   ))}
                 </span>
-              )}
-
-              {editMode && (
-                <Pencil
-                  className="ml-0.5 h-3 w-3 opacity-40 transition-opacity group-hover:opacity-100"
-                  style={{ color: accent }}
-                />
               )}
             </>
           )}
@@ -231,15 +201,8 @@ export const SongRow: React.FC<SongRowProps> = React.memo(
           onPointerLeave={() => onHover(null)}
           className="song-cell-opt group relative flex h-[40px] w-full cursor-pointer items-center justify-between rounded-xl px-2.5 text-left outline-none select-none transition-colors duration-150 active:scale-[0.985]"
           style={{
-            backgroundColor: isSelected
-              ? `${accent}1A`
-              : isHighlighted
-                ? `${accent}20`
-                : isHovered
-                  ? accentSoft
-                  : 'transparent',
-            boxShadow:
-              isSelected || isHighlighted ? `inset 0 0 0 1.5px ${accent}66` : 'none',
+            backgroundColor: isHighlighted ? `${accent}20` : isHovered ? accentSoft : 'transparent',
+            boxShadow: isHighlighted ? `inset 0 0 0 1.5px ${accent}66` : 'none',
           }}
         >
           {innerContent}

@@ -1,0 +1,245 @@
+import type { D1Database } from '@cloudflare/workers-types';
+import type { SingerProfile } from '../src/types';
+import studio from './generated/studioBundle';
+import { context, json, privateHeaders, type Context, type Session } from './auth';
+import { blank, check, HttpError, normalize } from './profile';
+import { digest, hashPassword, randomKey } from './security';
+
+interface Env {
+  DB?: D1Database;
+  ASSETS: { fetch(request: Request): Promise<Response> };
+}
+interface Body {
+  password: string;
+  oldPassword: string;
+  name: string;
+  profile: SingerProfile;
+  expectedVersion: number;
+  version: number;
+}
+
+async function catalog(db: D1Database | undefined, full: boolean) {
+  if (!db) return json(full ? { singers: [], version: '' } : { version: '' });
+  const { results } = await db
+    .prepare('SELECT id,version' + (full ? ',profile' : '') + ' FROM singers ORDER BY rowid')
+    .all<{ id: string; version: number; profile: string }>();
+  const version = results.map((s) => s.id + '.' + s.version).join(',');
+  if (!full) return json({ version });
+  // D1 enforces json_valid(profile). Avoid a full parse and re-encode on every visit.
+  return new Response(
+    '{"version":' + JSON.stringify(version) + ',"singers":[' + results.map((s) => s.profile).join(',') + ']}',
+    {
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+    }
+  );
+}
+
+async function accounts(c: Context, user: Session, path: string, write: boolean, body: Body) {
+  const { sql, db, audit } = c;
+  if (!write && path === '/api/admin/audit') {
+    return json((await sql('SELECT * FROM audit_logs ORDER BY id DESC LIMIT 200').all()).results);
+  }
+  if (path === '/api/admin/singers') {
+    if (!write)
+      return json(
+        (await sql("SELECT id,slug,json_extract(profile,'$.name') AS name FROM singers ORDER BY rowid").all())
+          .results
+      );
+    const id = 'v-' + randomKey().slice(0, 10);
+    const profile = blank(id, body.name);
+    const host = id + '.vsinglist.top',
+      password = randomKey().slice(0, 24),
+      key = randomKey();
+    await db.batch([
+      sql(
+        "INSERT INTO singers(id,slug,profile,actor,action) VALUES(?,?,?,?,'新增主播')",
+        id,
+        id,
+        JSON.stringify(profile),
+        user.id
+      ),
+      sql("INSERT INTO accounts VALUES(?,'singer',?,?)", id, id, await hashPassword(password)),
+      sql('INSERT INTO entry_keys VALUES(?,?,?)', await digest(key), id, host),
+    ]);
+    return json({ id, password, url: 'https://' + host + '/' + key });
+  }
+  const match = /^\/api\/admin\/singers\/([\w-]+)\/(reset|rotate)$/.exec(path);
+  const self = path === '/api/admin/rotate';
+  if (!write || (!match && !self)) return;
+  const target = self ? user.id : match![1];
+  const account = await sql(
+    'SELECT a.id,e.host FROM accounts a JOIN entry_keys e ON a.id=e.account_id WHERE ' +
+      (self ? 'a.id=?' : "a.singer_id=? AND a.role='singer'"),
+    target
+  ).first<{ id: string; host: string }>();
+  check(account, '账号不存在', 404);
+  const rotate = self || match![2] === 'rotate';
+  const secret = randomKey().slice(0, rotate ? 32 : 24);
+  await db.batch([
+    rotate
+      ? sql('UPDATE entry_keys SET digest=? WHERE account_id=?', await digest(secret), account.id)
+      : sql('UPDATE accounts SET password_hash=? WHERE id=?', await hashPassword(secret), account.id),
+    sql('DELETE FROM sessions WHERE account_id=?', account.id),
+    c.clearAttempts(account.id),
+    audit(user.id, rotate ? '轮换入口' : '重置密码', target),
+  ]);
+  return json(rotate ? { url: 'https://' + account.host + '/' + secret } : { password: secret });
+}
+
+async function edit(c: Context, user: Session, id: string, action: string, write: boolean, body: Body) {
+  const { sql } = c;
+  if (!write && action === 'history') {
+    return json(
+      (
+        await sql(
+          `SELECT version,created_at,actor,action,json_array_length(profile,'$.songs') AS count
+      FROM singer_versions WHERE singer_id=? ORDER BY version DESC`,
+          id
+        ).all()
+      ).results
+    );
+  }
+  const historical = /^history\/(\d+)$/.exec(action);
+  if (!write && (action === 'profile' || historical)) {
+    const row = await (
+      historical
+        ? sql(
+            'SELECT profile,version FROM singer_versions WHERE singer_id=? AND version=?',
+            id,
+            Number(historical[1])
+          )
+        : sql('SELECT profile,version FROM singers WHERE id=?', id)
+    ).first<{ profile: string; version: number }>();
+    check(row, '未找到这个版本', 404);
+    return json({ profile: JSON.parse(row.profile), version: row.version });
+  }
+  check(write && (action === 'profile' || action === 'restore'), '请求不存在', 404);
+  check(Number.isSafeInteger(body.expectedVersion) && body.expectedVersion > 0, '缺少当前版本');
+  const restore = action === 'restore';
+  let data: string;
+  if (restore) {
+    check(Number.isSafeInteger(body.version));
+    const snapshot = await sql(
+      'SELECT profile FROM singer_versions WHERE singer_id=? AND version=?',
+      id,
+      body.version
+    ).first<string>('profile');
+    check(snapshot, '版本不存在', 404);
+    data = snapshot;
+  } else {
+    data = normalize(body.profile, id);
+  }
+  const updated = await sql(
+    `UPDATE singers SET profile=?,version=version+1,actor=?,action=?
+    WHERE id=? AND version=? AND EXISTS(SELECT 1 FROM sessions WHERE digest=? AND expires>unixepoch())`,
+    data,
+    user.id,
+    restore ? '恢复 v' + body.version : '发布',
+    id,
+    body.expectedVersion,
+    user.digest
+  ).run();
+  check(updated.meta.changes, '已有更新，请保留本地修改并重新载入最新版本', 409);
+  return json({ version: body.expectedVersion + 1, profile: JSON.parse(data) });
+}
+
+async function api(request: Request, c: Context, path: string) {
+  const key = request.headers.get('X-Entry') ?? '';
+  const write = request.method === 'POST';
+  check(write || request.method === 'GET', '请求不存在', 404);
+  let body = {} as Body;
+  const signIn = path === '/api/session' && write;
+  const user = signIn ? null : await c.session();
+  if (write) {
+    if (signIn) c.checkLoginOrigin();
+    else c.csrf(user?.csrf);
+    check(request.headers.get('Content-Type')?.split(';')[0] === 'application/json');
+    const limit = signIn ? 4096 : 1800000;
+    check(Number(request.headers.get('Content-Length')) <= limit, '请求过大', 413);
+    const reader = request.body?.getReader();
+    check(reader);
+    const decoder = new TextDecoder();
+    let raw = '',
+      size = 0;
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      size += chunk.value.byteLength;
+      check(size <= limit, '请求过大', 413);
+      raw += decoder.decode(chunk.value, { stream: true });
+    }
+    body = JSON.parse(raw + decoder.decode());
+    check(body && typeof body === 'object');
+  }
+  if (path === '/api/session') {
+    if (signIn) return c.login(key, body.password);
+    if (user) return json({ role: user.role, singerId: user.singer_id, csrf: user.csrf });
+    const account = await c.entry(key);
+    check(account, '请重新打开入口', 401);
+    const info = account.singer_id
+      ? await c
+          .sql(
+            `SELECT json_extract(profile,'$.name') AS name,
+      json_extract(profile,'$.avatar') AS avatar,json_extract(profile,'$.theme.accent') AS accent
+      FROM singers WHERE id=?`,
+            account.singer_id
+          )
+          .first()
+      : { name: '白昼声场' };
+    return json({ info });
+  }
+  check(user, '登录已过期，请重新打开入口', 401);
+  if (write && path === '/api/logout') {
+    await c.sql('DELETE FROM sessions WHERE digest=?', user.digest).run();
+    return json({ ok: true }, 200, c.cookie('session', '', 0));
+  }
+  if (write && path === '/api/password') return c.changePassword(user, body.oldPassword, body.password);
+  if (path.startsWith('/api/admin/')) {
+    check(user.role === 'admin', '没有访问权限', 403);
+    const result = await accounts(c, user, path, write, body);
+    if (result) return result;
+    const match = /^\/api\/admin\/singers\/([\w-]+)\/(.+)$/.exec(path);
+    check(match, '请求不存在', 404);
+    return edit(c, user, match[1], match[2], write, body);
+  }
+  check(path.startsWith('/api/me/') && user.role === 'singer' && user.singer_id, '没有访问权限', 403);
+  return edit(c, user, user.singer_id, path.slice('/api/me/'.length), write, body);
+}
+
+export default {
+  async fetch(request: Request, env: Env) {
+    const path = new URL(request.url).pathname;
+    if (path.startsWith('/api/')) {
+      try {
+        if (request.method === 'GET' && (path === '/api/catalog' || path === '/api/version')) {
+          return await catalog(env.DB, path === '/api/catalog');
+        }
+        check(env.DB, '暂时无法使用', 503);
+        return await api(request, context(request, env.DB), path);
+      } catch (e) {
+        if (e instanceof HttpError) return json({ error: e.message }, e.status);
+        if (e instanceof SyntaxError) return json({ error: '数据格式错误' }, 400);
+        return json({ error: '暂时无法完成，请稍后再试' }, 503);
+      }
+    }
+    if (env.DB && request.method === 'GET' && /^\/[a-f0-9]{32}$/.test(path)) {
+      const c = context(request, env.DB);
+      if (await c.entry(path.slice(1)).catch(() => null)) {
+        const challenge = c.challenge();
+        return new Response(studio.replace('__CHALLENGE__', challenge), {
+          headers: {
+            ...privateHeaders,
+            'Content-Type': 'text/html; charset=utf-8',
+            'Set-Cookie': c.cookie('challenge', challenge, 3600),
+            'Content-Security-Policy':
+              "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.loli.net; font-src https://gstatic.loli.net https://fonts.loli.net; img-src 'self' https: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+          },
+        });
+      }
+    }
+    // Serve the root asset directly, including for unknown routes and expired keys.
+    return env.ASSETS.fetch(
+      new Request(new URL('/', request.url), { method: request.method === 'HEAD' ? 'HEAD' : 'GET' })
+    );
+  },
+};

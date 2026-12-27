@@ -1,0 +1,135 @@
+import { JSDOM } from 'jsdom';
+import { setTimeout as delay } from 'node:timers/promises';
+import { readFileSync, readdirSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import { SINGERS } from '../src/data/singers';
+
+async function until(condition: () => unknown, message: string) {
+  for (let i = 0; i < 160; i++) {
+    if (condition()) return;
+    await delay(30);
+  }
+  assert.fail(message);
+}
+export async function loginUI(mf: any, credential: { url: string; password: string }, admin = false) {
+  const { origin } = new URL(credential.url);
+  const page = await mf.dispatchFetch(credential.url);
+  let cookie = page.headers.get('set-cookie').split(';')[0];
+  const dom = new JSDOM(await page.text(), {
+    url: credential.url,
+    runScripts: 'dangerously',
+    pretendToBeVisual: true,
+    beforeParse(w: any) {
+      w.HTMLDialogElement.prototype.showModal = function () {
+        this.open = true;
+      };
+      w.fetch = async (path: string, options: any) => {
+        const res = await mf.dispatchFetch(origin + path, {
+          ...options,
+          headers: { ...options.headers, Origin: origin, Cookie: cookie },
+        });
+        if (res.headers.has('set-cookie')) cookie = res.headers.get('set-cookie').split(';')[0];
+        return res;
+      };
+    },
+  });
+  const { document, Event } = dom.window;
+  try {
+    await until(() => document.querySelector('input[type=password]'), 'password form');
+    assert.equal(document.querySelectorAll('input').length, 1);
+    document.querySelector('input')!.value = credential.password;
+    document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await until(() => document.querySelector('.track'), 'song list');
+    assert.equal(document.querySelectorAll('.track').length, 50);
+    assert.equal(Boolean(document.querySelector('[aria-label=切换主播]')), admin);
+    if (admin) {
+      const select = document.querySelector('[aria-label=切换主播]')!;
+      select.value = 'koi';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      await until(() => document.querySelector('h1')?.textContent === '霖桑koi', 'switch singer');
+      assert.equal(document.querySelector('main')!.style.getPropertyValue('--accent'), '#3B5E91');
+    } else {
+      const button = (text: string) =>
+        Array.from(document.querySelectorAll('button')).find((b: any) => b.textContent === text)!;
+      button('新增曲目').click();
+      await until(() => document.querySelector('dialog input[name=title]'), 'open song form');
+      document.querySelector('dialog input[name=title]')!.value = '测试歌曲';
+      button('SC').click();
+      await until(() => document.querySelector('input[name=amount]'), 'SC amount field');
+      document.querySelector('input[name=amount]')!.value = '85';
+      button('应用到草稿').click();
+      await until(() => document.querySelector('h2 small')?.textContent === '193', 'draft add song');
+      const search = document.querySelector('input[type=search]')!;
+      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(
+        search,
+        '测试歌曲'
+      );
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+      await until(() => document.querySelector('.gift')?.textContent === 'SC ¥85', 'custom price');
+      assert.equal(document.querySelectorAll('.track').length, 1);
+      assert.equal(button('保存并发布').disabled, false);
+    }
+  } finally {
+    dom.window.close();
+  }
+}
+
+export async function viewerUI() {
+  const script = readdirSync('dist/assets').find((s) => s.endsWith('.js'))!;
+  const dom = new JSDOM('<div id="root"></div>', {
+    url: 'https://moxy.vsinglist.top/xxx?singer=koi',
+    runScripts: 'outside-only',
+    pretendToBeVisual: true,
+  });
+  const w = dom.window,
+    d = w.document;
+  let version = 1,
+    checks = 0,
+    loads = 0;
+  w.HTMLCanvasElement.prototype.getContext = () => null;
+  w.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {} });
+  w.fetch = async (path: string) => {
+    if (path === '/api/version') {
+      checks++;
+      return Response.json({ version });
+    }
+    loads++;
+    const profile = {
+      ...SINGERS[0],
+      name: '版本' + version,
+      songs: [
+        { id: 'a', title: '画' + version, lang: 'zh', style: '流行' },
+        { id: 'b', title: '画收费', lang: 'zh', style: '流行', price: { type: 'flower' } },
+        { id: 'c', title: '其他', lang: 'zh', style: '流行' },
+      ],
+    };
+    return Response.json({ version, singers: [profile] });
+  };
+  try {
+    w.eval(readFileSync('dist/assets/' + script, 'utf8'));
+    await until(() => d.title.includes('版本1'), 'viewer fetched catalog');
+    assert.equal(w.location.href, 'https://moxy.vsinglist.top/');
+    const input = d.querySelector('input')!;
+    Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, 'value')!.set!.call(input, '画');
+    input.dispatchEvent(new w.Event('input', { bubbles: true }));
+    Array.from(d.querySelectorAll('button'))
+      .find((b: any) => b.textContent === '免费可点')!
+      .click();
+    await until(() => d.querySelectorAll('[data-song-id]').length === 1, 'search and free filter');
+    d.dispatchEvent(new w.Event('visibilitychange'));
+    await until(() => checks === 1, 'visibility version check');
+    await delay(30);
+    assert.equal(loads, 1);
+    version++;
+    d.dispatchEvent(new w.Event('visibilitychange'));
+    await until(
+      () => d.title.includes('版本2') && d.querySelector('[data-song-id=a]')?.textContent?.includes('画2'),
+      'catalog refreshed'
+    );
+    assert.equal(d.querySelector('input')!.value, '画');
+    assert.equal(d.querySelectorAll('[data-song-id]').length, 1);
+    assert.equal(loads, 2);
+  } finally {
+    w.close();
+  }
+}

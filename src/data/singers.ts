@@ -1,3 +1,4 @@
+import { PRESET_THEMES } from '../../shared/themes';
 import { SingerProfile, SongItem } from '../types';
 import { KOI_SONGS } from './koiSongs';
 
@@ -252,18 +253,7 @@ export const SINGERS: SingerProfile[] = [
     radioLabel: 'Moxy 的小广播',
     announcement: '每周三 / 五 / 日晚 20:00 歌回直播 · 点击任意歌名即可复制点歌指令，去直播间直接粘贴！',
     copyPrefix: '点歌 ',
-    theme: {
-      bgPage: '#FBF9F6',
-      accent: '#627FCE',
-      accentSoft: 'rgba(98, 127, 206, 0.085)',
-      artistTint: '#8B87A1',
-      causticColors: ['#CBE5FF', '#E5DCFF', '#FFE2D4'],
-      noticeGradient: 'linear-gradient(105deg, #FFF5EC 0%, #FFF0F5 52%, #F3F0FF 100%)',
-      noticeBorder: 'rgba(232, 184, 198, 0.45)',
-      discTint: 'radial-gradient(circle, rgba(229,220,255,0.75) 0%, rgba(255,226,212,0.45) 60%, transparent 100%)',
-      seasonLabel: '日光珠光 · Daylight Pearl',
-      ambientEffect: 'sunlit',
-    },
+    theme: PRESET_THEMES[0].theme,
     songs: MOXY_RAW.map((raw, i) => makeSong('moxy', i + 1, raw)),
   },
   {
@@ -279,32 +269,7 @@ export const SINGERS: SingerProfile[] = [
     radioLabel: '霖桑的雨天电台',
     announcement: '收录 1004 首全免费点歌曲目 · 点击任意歌名即可复制点歌指令，去直播间直接粘贴！',
     copyPrefix: '点歌 ',
-    theme: {
-      bgPage: '#E5ECF3',
-      accent: '#3B5E91',
-      accentSoft: 'rgba(59, 94, 145, 0.105)',
-      artistTint: '#60738F',
-      causticColors: ['#B3C6DD', '#C1CFE2', '#9FB5D1'],
-      noticeGradient: 'linear-gradient(105deg, rgba(236,242,249,0.78) 0%, rgba(225,234,245,0.72) 100%)',
-      noticeBorder: 'rgba(130, 158, 196, 0.35)',
-      discTint: 'radial-gradient(circle, rgba(154,182,218,0.85) 0%, rgba(188,206,228,0.45) 60%, transparent 100%)',
-      seasonLabel: '梅雨忧郁蓝 · Overcast Rain',
-      ambientEffect: 'rain',
-      ctaGradient: 'linear-gradient(90deg, #567CB3 0%, #3E6196 100%)',
-      eqColor: '#4B72AA',
-      discGradient: `
-        conic-gradient(
-          from 0deg,
-          rgba(236, 243, 251, 0.96) 0deg,
-          rgba(182, 206, 235, 0.94) 55deg,
-          rgba(202, 214, 236, 0.94) 115deg,
-          rgba(166, 192, 224, 0.94) 175deg,
-          rgba(218, 229, 243, 0.94) 235deg,
-          rgba(176, 202, 230, 0.94) 295deg,
-          rgba(236, 243, 251, 0.96) 360deg
-        )
-      `,
-    },
+    theme: PRESET_THEMES[1].theme,
     songs: KOI_SONGS,
   },
 ];

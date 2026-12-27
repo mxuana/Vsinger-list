@@ -10,7 +10,7 @@ import {
   ArrowUpRight,
 } from 'lucide-react';
 import { BiliBadgeType, SingerProfile, SongItem } from './types';
-import { SINGERS } from './data/singers';
+import { useCatalog } from './useCatalog';
 import { DaylightVinylHero } from './components/DaylightVinylHero';
 import { getStyleDotColor, SongRow } from './components/SongRow';
 import { ALL_BADGE_TYPES, BILI_BADGE_META } from './components/BiliBadge';
@@ -49,7 +49,7 @@ function resolveSingerFromLocation(validIds: string[]): {
 } {
   // 1. Dedicated subdomain (e.g. linsang.vsinglist.top -> koi, moxy.vsinglist.top -> moxy)
   const hostParts = window.location.hostname.toLowerCase().split('.');
-  if (hostParts.length >= 3) {
+  if (hostParts.length >= 3 || hostParts[1] === 'localhost') {
     const bySubdomain = resolveAlias(hostParts[0], validIds);
     if (bySubdomain) {
       return { singerId: bySubdomain, lockedByHost: true };
@@ -174,7 +174,7 @@ function SingerDirectory({
 }
 
 export function App() {
-  const singers = SINGERS;
+  const { singers, ready } = useCatalog();
   const validIds = useMemo(() => singers.map((s) => s.id), [singers]);
 
   const [routeState, setRouteState] = useState<{
@@ -199,6 +199,7 @@ export function App() {
 
   useEffect(() => {
     const onUrlChange = () => setRouteState(resolveSingerFromLocation(validIds));
+    onUrlChange();
     window.addEventListener('popstate', onUrlChange);
     window.addEventListener('hashchange', onUrlChange);
     return () => {
@@ -209,7 +210,12 @@ export function App() {
 
   // Sync page theme tokens, document title, and enforce clean canonical URL
   useEffect(() => {
-    if (!singer) return;
+    if (!singer) {
+      if (ready && !resolveSingerFromLocation(validIds).singerId && (location.pathname !== '/' || location.search || location.hash)) {
+        window.history.replaceState(null, '', '/');
+      }
+      return;
+    }
     const root = document.documentElement;
     root.style.setProperty('--bg-page', singer.theme.bgPage);
     root.style.setProperty('--accent', singer.theme.accent);
@@ -223,7 +229,7 @@ export function App() {
       const slug = SINGER_CANONICAL_SLUG[singer.id] || singer.id;
       window.history.replaceState(null, '', `/${slug}`);
     }
-  }, [singer, routeState.lockedByHost]);
+  }, [singer, routeState.lockedByHost, validIds, ready]);
 
   useEffect(() => {
     const onScroll = () => setScrolledPastHero(window.scrollY > 260);
@@ -269,8 +275,7 @@ export function App() {
   const handleCopyShareLink = async () => {
     if (!singer) return;
     const url = new URL(window.location.href);
-    url.searchParams.delete('admin');
-    url.searchParams.delete('singer');
+    url.search = '';
     url.hash = '';
     if (routeState.lockedByHost) {
       url.pathname = '/';

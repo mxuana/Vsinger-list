@@ -5,12 +5,14 @@
   "type": "module",
   "scripts": {
     "dev": "vite --port 5173",
-    "build": "tsc -b && vite build",
+    "build": "node scripts/build-studio.mjs && tsc -b && vite build && node scripts/check-dist.mjs",
     "preview": "vite preview --port 5173",
-    "start": "node server.mjs"
+    "start": "node server.mjs",
+    "bootstrap": "tsx scripts/bootstrap-d1.mjs",
+    "test": "pnpm run build && wrangler deploy --dry-run --outdir .wrangler/test && tsx --test tests/worker.test.ts"
   },
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=22.19.0"
   },
   "dependencies": {
     "framer-motion": "^12.6.0",
@@ -20,12 +22,17 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261223.1",
     "@tailwindcss/vite": "^4.1.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",
+    "jsdom": "26",
+    "miniflare": "5.20261217.1",
     "tailwindcss": "^4.1.0",
+    "tsx": "^4.23.16",
     "typescript": "^5.7.3",
-    "vite": "^6.2.0"
+    "vite": "^6.2.0",
+    "wrangler": "4"
   }
 }

@@ -1,8 +1,19 @@
 {
+  "$schema": "node_modules/wrangler/config-schema.json",
   "name": "vsinger-list",
+  "main": "worker/index.ts",
   "compatibility_date": "2026-01-01",
   "assets": {
     "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/*", "!/assets/*", "!/avatars/*", "!/badges/*"],
     "not_found_handling": "single-page-application"
-  }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "vsinger-catalog",
+      "database_id": "REPLACE_WITH_D1_ID"
+    }
+  ]
 }
