@@ -7,6 +7,7 @@ import {
   QrCode,
   Sparkles,
   Star,
+  Feather,
   X,
   Link2,
   ArrowUpRight,
@@ -21,6 +22,7 @@ import { BILI_BADGE_META } from './components/BiliBadge';
 import { PosterExporterModal } from './components/PosterExporterModal';
 import { QrShareModal } from './components/QrShareModal';
 import { ObsWidget, type ObsLayout } from './components/ObsWidget';
+import { WishModal } from './components/WishModal';
 import { canonicalSlug, hostSlug, isViewerSlug, singerSlug, songbookUrl } from '../shared/singerUrl';
 import { DIRECTORY } from './data/profiles';
 
@@ -246,6 +248,8 @@ function Songbook({ slug, lockedByHost }: { slug: string; lockedByHost: boolean 
   const [toast, setToast] = useState<string | null>(null);
   const [posterOpen, setPosterOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
+  const [wishOpen, setWishOpen] = useState(false);
+  const [wishPrefill, setWishPrefill] = useState('');
 
   // Track songs added since the visitor's previous visit (never triggers on first visit).
   useEffect(() => {
@@ -644,6 +648,23 @@ function Songbook({ slug, lockedByHost }: { slug: string; lockedByHost: boolean 
               <QrCode className="h-3.5 w-3.5" />
               <span>专属二维码</span>
             </motion.button>
+            {singer.wishEnabled && (
+              <motion.button
+                type="button"
+                aria-haspopup="dialog"
+                whileHover={{ scale: 1.04 }}
+                whileTap={{ scale: 0.94 }}
+                onClick={() => {
+                  setWishPrefill('');
+                  setWishOpen(true);
+                }}
+                className="inline-flex cursor-pointer items-center gap-1.5 text-[13px] font-medium transition-opacity hover:opacity-75"
+                style={{ color: singer.theme.accent }}
+              >
+                <Feather className="h-3.5 w-3.5" />
+                <span>许愿笺</span>
+              </motion.button>
+            )}
           </div>
         </div>
       </div>
@@ -819,7 +840,25 @@ function Songbook({ slug, lockedByHost }: { slug: string; lockedByHost: boolean 
               animate={{ opacity: 1 }}
               className="py-20 text-center text-[14px] text-[var(--text-secondary)]"
             >
-              没有找到匹配的曲目，换个关键词或重置筛选试试
+              <p>没有找到匹配的曲目，换个关键词或重置筛选试试</p>
+              {singer.wishEnabled && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWishPrefill(searchQuery.trim());
+                    setWishOpen(true);
+                  }}
+                  className="mt-4 inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white/85 px-4 py-2 text-[13px] font-medium shadow-xs ring-1 ring-black/8 transition-transform hover:scale-[1.02]"
+                  style={{ color: singer.theme.accent }}
+                >
+                  <Feather className="h-3.5 w-3.5" />
+                  <span>
+                    {searchQuery.trim()
+                      ? `没找到《${searchQuery.trim()}》？递一张想听许愿笺`
+                      : `给 ${singer.name} 递一张想听许愿笺`}
+                  </span>
+                </button>
+              )}
             </motion.div>
           ) : viewMode === 'length' ? (
             <div className={`relative z-10 ${songGrid}`}>
@@ -911,9 +950,23 @@ function Songbook({ slug, lockedByHost }: { slug: string; lockedByHost: boolean 
         open={posterOpen}
         singer={singer}
         initialMode={viewMode}
+        filteredSongs={filteredSongs}
+        volume={volume}
+        slug={slug}
         onClose={() => setPosterOpen(false)}
         onNotify={(msg) => showToast(msg)}
       />
+      {singer.wishEnabled && (
+        <WishModal
+          open={wishOpen}
+          singer={singer}
+          slug={slug}
+          lockedByHost={lockedByHost}
+          initialTitle={wishPrefill}
+          onClose={() => setWishOpen(false)}
+          onNotify={(msg) => showToast(msg)}
+        />
+      )}
 
       {/* ================= FLOATING "NOW AUDITIONING" LIVE PREVIEW PILL ================= */}
       <AnimatePresence>

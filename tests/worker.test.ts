@@ -106,6 +106,7 @@ const viewer = async (url: string) => {
 before(async () => {
   await query(readFileSync('migrations/0001_init.sql', 'utf8'));
   await query(readFileSync('migrations/0002_retention.sql', 'utf8'));
+  await query(readFileSync('migrations/0003_wishes.sql', 'utf8'));
   const seed = catalogSQL();
   assert.ok(seed.split('\n').every((line) => Buffer.byteLength(line) < 100000));
   await query(seed);
@@ -500,7 +501,7 @@ test('admin publishes full 1004-song catalog, creates singer, resets password, r
 test('admin deletes only the named singer atomically, preserves root and cannot delete the last singer', async () => {
   const instance = new Miniflare(convertV4MiniflareOptions({ ...fixture, d1Databases: ['DB'] }));
   try {
-    for (const migration of ['0001_init', '0002_retention'])
+    for (const migration of ['0001_init', '0002_retention', '0003_wishes'])
       await query(readFileSync('migrations/' + migration + '.sql', 'utf8'), instance);
     await query(catalogSQL(), instance);
     // Root deliberately shares the host of a singer who will be deleted.
@@ -568,4 +569,102 @@ test('admin deletes only the named singer atomically, preserves root and cannot 
   } finally {
     await instance.dispose();
   }
+});
+
+test('subdomain HTML injects per-singer OpenGraph metadata and escapes HTML safely', async () => {
+  const htmlInstance = new Miniflare(
+    convertV4MiniflareOptions({
+      ...fixture,
+      d1Databases: ['DB'],
+      serviceBindings: {
+        ASSETS: () =>
+          new Response(
+            '<!doctype html><html><head><title>白昼声场</title></head><body><div id="root"></div></body></html>',
+            { headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+          ),
+      },
+    })
+  );
+  try {
+    for (const m of ['0001_init', '0002_retention', '0003_wishes'])
+      await query(readFileSync('migrations/' + m + '.sql', 'utf8'), htmlInstance);
+    await query(catalogSQL(), htmlInstance);
+    const res = await htmlInstance.dispatchFetch('https://linsuyue.vsinglist.top/');
+    assert.equal(res.status, 200);
+    const html = await res.text();
+    assert.ok(html.includes('<title>林粟月sky · 专属歌单</title>'));
+    assert.ok(html.includes('og:title" content="林粟月sky · 专属歌单（444 首）"'));
+    assert.ok(html.includes('og:image" content="https://linsuyue.vsinglist.top/avatars/linsuyue.jpg"'));
+    assert.ok(html.includes('rel="canonical" href="https://linsuyue.vsinglist.top/"'));
+
+    const unknown = await htmlInstance.dispatchFetch('https://unknown.vsinglist.top/');
+    assert.equal(unknown.status, 200);
+    assert.ok((await unknown.text()).includes('<title>白昼声场</title>'));
+  } finally {
+    await htmlInstance.dispose();
+  }
+});
+
+test('wish pool is disabled by default, enforces toggle/dedup/rate-limit, and is manageable in studio', async () => {
+  const postWish = (host: string, body: object, ip = '203.0.113.10') =>
+    mf.dispatchFetch(`https://${host}.vsinglist.top/api/wishes`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: `https://${host}.vsinglist.top`,
+        'CF-Connecting-IP': ip,
+      },
+      body: JSON.stringify(body),
+    });
+
+  // Disabled by default for every singer
+  assert.equal((await postWish('moxy', { title: '群青' })).status, 403);
+
+  // Enable wish pool for linsuyue in Studio
+  const c = await client(linsuyue);
+  await c.login();
+  const current = (await c.api('me/profile')).data;
+  const enabled = await c.api('me/profile', {
+    expectedVersion: current.version,
+    profile: { ...current.profile, wishEnabled: true, wishNote: '欢迎点播想听的新歌' },
+  });
+  assert.equal(enabled.status, 200);
+  assert.equal(enabled.data.profile.wishEnabled, true);
+
+  // Already in songbook -> 409
+  assert.equal((await postWish('linsuyue', { title: '赤伶' })).status, 409);
+
+  // Valid submission + duplicate vote merge
+  const first = await postWish('linsuyue', { title: '测试许愿曲', artist: '某歌手', note: '超想听' }, '203.0.113.1');
+  assert.equal(first.status, 200);
+  assert.deepEqual(await first.json(), { ok: true, merged: false, title: '测试许愿曲', votes: 1 });
+
+  const second = await postWish('linsuyue', { title: '测试许愿曲', note: '我也想听' }, '203.0.113.2');
+  assert.equal(second.status, 200);
+  assert.deepEqual(await second.json(), { ok: true, merged: true, title: '测试许愿曲', votes: 2 });
+
+  // Rate limit: 5 per hour per IP
+  for (let i = 0; i < 4; i++) {
+    assert.equal((await postWish('linsuyue', { title: `限流测试${i}` }, '203.0.113.1')).status, 200);
+  }
+  assert.equal((await postWish('linsuyue', { title: '超限歌曲' }, '203.0.113.1')).status, 429);
+
+  // Studio lists and manages wishes
+  const listed = (await c.api('me/wishes')).data;
+  assert.equal(listed.wishes[0].title, '测试许愿曲');
+  assert.equal(listed.wishes[0].votes, 2);
+  assert.equal((await c.api('me/wishes/action', { wishId: listed.wishes[0].id, wishAction: 'done' })).status, 200);
+  assert.equal((await c.api('me/wishes/action', { wishAction: 'clear_all' })).status, 200);
+  assert.equal((await c.api('me/wishes')).data.wishes.length, 0);
+
+  // Restore linsuyue back to wishEnabled: undefined
+  assert.equal(
+    (
+      await c.api('me/profile', {
+        expectedVersion: enabled.data.version,
+        profile: { ...enabled.data.profile, wishEnabled: undefined, wishNote: undefined },
+      })
+    ).status,
+    200
+  );
 });

@@ -5,19 +5,22 @@ import {
   ArrowRight,
   Check,
   Copy,
+  Feather,
   History,
   LogOut,
   Monitor,
   MoreHorizontal,
+  Plus,
   QrCode,
   Radio,
   RotateCcw,
   Save,
   Search,
+  Trash2,
 } from 'lucide-react';
 import type { SingerProfile, SingerTheme, SongItem } from '../src/types';
 import { copyToClipboard } from '../shared/clipboard';
-import { getSongPrices, priceLabel } from '../shared/songs';
+import { detectLang, getSongPrices, priceLabel, sortSongsByLength } from '../shared/songs';
 import { PRESET_THEMES } from '../shared/themes';
 import { DossierEditor } from './DossierEditor';
 import { Modal, Songs } from './Songs';
@@ -41,6 +44,16 @@ type EventRow = {
   target?: string;
   version?: number;
   count?: number;
+};
+type WishRow = {
+  id: number;
+  title: string;
+  artist: string;
+  note: string;
+  votes: number;
+  status: 'open' | 'done' | 'hidden';
+  created_at: number;
+  updated_at: number;
 };
 type Credentials = { url?: string; password?: string; id?: string };
 type ToastState = { text: string; kind: 'ok' | 'err'; canUndo?: boolean } | null;
@@ -151,6 +164,12 @@ function summarizeChanges(before: SingerProfile, after: SingerProfile): ChangeSu
   if (before.theme.accent !== after.theme.accent) {
     metaChanges.push('画册主题外观');
   }
+  if (
+    Boolean(before.wishEnabled) !== Boolean(after.wishEnabled) ||
+    (before.wishNote ?? '') !== (after.wishNote ?? '')
+  ) {
+    metaChanges.push('想听许愿池设置');
+  }
 
   return { added, removed, modified, priceChanged, featuredChanged, metaChanges };
 }
@@ -160,7 +179,7 @@ function formatClock(ms: number) {
 }
 
 const challenge = document.querySelector<HTMLMetaElement>('meta[name=challenge]')!.content;
-const pages = ['歌单', '歌手资料', '历史快照', '修改密码', '总管理员'];
+const pages = ['歌单', '歌手资料', '想听许愿', '历史快照', '修改密码', '总管理员'];
 const date = (stamp: number) => new Date(stamp * 1000).toLocaleString('zh-CN', { hour12: false });
 let csrf = challenge;
 
@@ -283,6 +302,38 @@ function Details({ profile, update }: { profile: SingerProfile; update: (value: 
       />
 
       <section className="sheet">
+        <h2>观众想听许愿池（默认关闭）</h2>
+        <div className="wishToggleRow">
+          <div>
+            <strong>{profile.wishEnabled ? '已开启许愿笺入口' : '当前已关闭（观众端完全隐藏）'}</strong>
+            <small>
+              开启后，观众可在歌单页或搜不到歌时递交想听的歌名，同名自动合并计票，仅主播在工作台可见。
+            </small>
+          </div>
+          <button
+            type="button"
+            className={'btn sm' + (profile.wishEnabled ? ' primary' : '')}
+            aria-pressed={Boolean(profile.wishEnabled)}
+            onClick={() => update({ ...profile, wishEnabled: !profile.wishEnabled || undefined })}
+          >
+            <Feather />
+            {profile.wishEnabled ? '已开启 · 点击关闭' : '未开启 · 点击开启'}
+          </button>
+        </div>
+        {profile.wishEnabled && (
+          <label className="field" style={{ marginTop: 12 }}>
+            许愿笺欢迎寄语（选填，最多 160 字）
+            <input
+              maxLength={160}
+              value={profile.wishNote ?? ''}
+              placeholder="歌单里没找到想听的？留下一张许愿笺，下次练歌会翻牌看看～"
+              onChange={(e) => update({ ...profile, wishNote: e.target.value })}
+            />
+          </label>
+        )}
+      </section>
+
+      <section className="sheet">
         <h2>画册主题外观</h2>
         <div className="row">
           {PRESET_THEMES.map((t) => (
@@ -317,6 +368,7 @@ function App() {
   const [toast, setToast] = useState<ToastState>(null);
   const [loginError, setLoginError] = useState('');
   const [events, setEvents] = useState<EventRow[]>([]);
+  const [wishes, setWishes] = useState<WishRow[]>([]);
   const [preview, setPreview] = useState<RecordData>();
   const [previewSearch, setPreviewSearch] = useState('');
   const [secrets, show] = useState<Credentials>();
@@ -492,7 +544,7 @@ function App() {
         setPreview(undefined);
         setSingers((prev) => prev.map((s) => (s.id === next.profile.id ? { ...s, name: next.profile.name } : s)));
         notify('已发布到线上 · v' + next.version);
-        if (page === 2) setEvents(await api(prefix + 'history'));
+        if (page === 3) setEvents(await api(prefix + 'history'));
       },
       { isPublish: true }
     );
@@ -500,9 +552,42 @@ function App() {
 
   async function open(index: number) {
     setMoreOpen(false);
-    if (index === 2 || index === 4)
-      setEvents(await api<EventRow[]>(index === 2 ? prefix + 'history' : 'admin/audit'));
+    if (index === 2) {
+      const data = await api<{ wishes: WishRow[] }>(prefix + 'wishes');
+      setWishes(data.wishes);
+    }
+    if (index === 3 || index === 5)
+      setEvents(await api<EventRow[]>(index === 3 ? prefix + 'history' : 'admin/audit'));
     setPage(index);
+  }
+
+  function wishAction(wishId: number | undefined, action: 'done' | 'reopen' | 'delete' | 'clear_all') {
+    if (action === 'clear_all' && !confirm('确定清空当前主播的全部想听许愿记录？此操作不可撤销。')) return;
+    void run(async () => {
+      await api(prefix + 'wishes/action', { wishId, wishAction: action });
+      const data = await api<{ wishes: WishRow[] }>(prefix + 'wishes');
+      setWishes(data.wishes);
+      if (action === 'clear_all') notify('已清空想听许愿列表');
+    });
+  }
+
+  function adoptWishToDraft(wish: WishRow) {
+    if (!profile) return;
+    const defaultStyle = profile.songs[0]?.style || '流行热歌';
+    const nextSong: SongItem = {
+      id: crypto.randomUUID(),
+      title: wish.title,
+      artist: wish.artist || undefined,
+      lang: detectLang(wish.title),
+      style: defaultStyle,
+      isNew: true,
+    };
+    update(
+      { ...profile, songs: sortSongsByLength([...profile.songs, nextSong]) },
+      `已将《${wish.title}》加入歌单草稿（标为新学），记得点击保存并发布`,
+      true
+    );
+    if (wish.status !== 'done') wishAction(wish.id, 'done');
   }
 
   function accountAction(path: string, name?: string) {
@@ -743,7 +828,7 @@ function App() {
           <div className="stickyNav">
             <div className="container stickyInner">
               <nav className="tabs">
-                {pages.slice(0, admin ? 5 : 4).map((name, i) => (
+                {pages.slice(0, admin ? 6 : 5).map((name, i) => (
                   <button
                     key={name}
                     type="button"
@@ -796,7 +881,102 @@ function App() {
 
             {page === 1 && <Details profile={profile} update={(p) => update(p)} />}
 
-            {page === 3 && (
+            {page === 2 && (
+              <section className="sheet">
+                <div className="line" style={{ marginBottom: 14 }}>
+                  <div>
+                    <h2 className="row" style={{ gap: 8 }}>
+                      <Feather />
+                      <span>想听许愿池</span>
+                    </h2>
+                    <small>
+                      当前草稿状态：{profile.wishEnabled ? '已开启（发布后对观众可见）' : '已关闭（默认关闭，观众端不展示）'}
+                    </small>
+                  </div>
+                  <div className="row">
+                    <button
+                      type="button"
+                      className={'btn sm' + (profile.wishEnabled ? ' primary' : '')}
+                      aria-pressed={Boolean(profile.wishEnabled)}
+                      onClick={() =>
+                        update(
+                          { ...profile, wishEnabled: !profile.wishEnabled || undefined },
+                          !profile.wishEnabled
+                            ? '已在草稿中开启想听许愿池，点击「保存并发布」生效'
+                            : '已在草稿中关闭想听许愿池，点击「保存并发布」生效'
+                        )
+                      }
+                    >
+                      {profile.wishEnabled ? '关闭许愿池' : '开启许愿池'}
+                    </button>
+                    {wishes.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn ghost danger sm"
+                        onClick={() => wishAction(undefined, 'clear_all')}
+                      >
+                        <Trash2 />
+                        清空全部
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {!wishes.length ? (
+                  <p style={{ textAlign: 'center', padding: '36px 0' }}>
+                    {profile.wishEnabled
+                      ? '还没有收到观众的想听许愿笺～'
+                      : '许愿池当前处于关闭状态；开启并发布后，观众递交的想听歌名会按热度汇总在这里。'}
+                  </p>
+                ) : (
+                  <div>
+                    {wishes.map((w) => (
+                      <div key={w.id} className={'eventRow' + (w.status === 'done' ? ' wishDone' : '')}>
+                        <div>
+                          <div className="row" style={{ gap: 8 }}>
+                            <strong>{w.title}</strong>
+                            {w.artist && <small>· {w.artist}</small>}
+                            <span className="diffTag">{w.votes} 人想听</span>
+                            {w.status === 'done' && <span className="summaryPill add">已收入/已学</span>}
+                          </div>
+                          <small>
+                            {w.note ? `「${w.note}」 · ` : ''}
+                            最近投递 {date(w.updated_at)}
+                          </small>
+                        </div>
+                        <div className="row">
+                          <button
+                            type="button"
+                            className="btn primary sm"
+                            onClick={() => adoptWishToDraft(w)}
+                          >
+                            <Plus />
+                            加入歌单草稿
+                          </button>
+                          <button
+                            type="button"
+                            className="btn sm"
+                            onClick={() => wishAction(w.id, w.status === 'done' ? 'reopen' : 'done')}
+                          >
+                            {w.status === 'done' ? '重新打开' : '标已学'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn ghost danger sm"
+                            aria-label={'删除许愿 ' + w.title}
+                            onClick={() => wishAction(w.id, 'delete')}
+                          >
+                            <Trash2 />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {page === 4 && (
               <section className="sheet">
                 <form className="stack narrow" onSubmit={passwordForm}>
                   <h2>修改本人密码</h2>
@@ -831,7 +1011,7 @@ function App() {
               </section>
             )}
 
-            {admin && page === 4 && (
+            {admin && page === 5 && (
               <div className="sheetGrid">
                 <section className="sheet">
                   <h2>当前主播账号 · {profile.name}</h2>
@@ -920,15 +1100,15 @@ function App() {
               </div>
             )}
 
-            {(page === 2 || page === 4) && (
-              <section className="sheet" style={page === 4 ? { marginTop: 16 } : undefined}>
+            {(page === 3 || page === 5) && (
+              <section className="sheet" style={page === 5 ? { marginTop: 16 } : undefined}>
                 <h2 className="row" style={{ gap: 8 }}>
                   <History />
-                  <span>{page === 2 ? '历史快照' : '操作审计 · 最近 200 条'}</span>
+                  <span>{page === 3 ? '历史快照' : '操作审计 · 最近 200 条'}</span>
                 </h2>
                 <div>
                   {events.map((row, i) => {
-                    const prevCount = page === 2 ? events[i + 1]?.count : undefined;
+                    const prevCount = page === 3 ? events[i + 1]?.count : undefined;
                     const delta =
                       row.count !== undefined && prevCount !== undefined ? row.count - prevCount : null;
                     return (

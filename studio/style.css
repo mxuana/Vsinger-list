@@ -1367,6 +1367,25 @@ dialog::backdrop {
   overflow-x: auto;
 }
 
+.wishToggleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+.wishToggleRow strong {
+  display: block;
+  font-size: 13.5px;
+}
+.wishToggleRow small {
+  display: block;
+  margin-top: 2px;
+}
+.eventRow.wishDone {
+  opacity: 0.68;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;

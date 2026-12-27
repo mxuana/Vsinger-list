@@ -135,6 +135,13 @@ export function normalize(input: SingerProfile, id: string) {
     radioLabel: field(input.radioLabel),
     announcement: field(input.announcement, 2000),
     copyPrefix: field(input.copyPrefix, 100),
+    wishEnabled: input.wishEnabled === true || undefined,
+    wishNote: (() => {
+      if (input.wishNote === undefined) return undefined;
+      const v = field(input.wishNote, 160).trim();
+      check(!/[<>\x00-\x08\x0b\x0c\x0e-\x1f]/.test(v), '许愿池寄语请使用纯文本');
+      return v || undefined;
+    })(),
   };
   const json = JSON.stringify(profile);
   check(new TextEncoder().encode(json).length <= 1500000, '歌单内容过长');

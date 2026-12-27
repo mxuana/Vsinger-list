@@ -66,6 +66,8 @@ export interface SingerProfile {
   radioLabel: string;
   announcement: string;
   copyPrefix: string;
+  wishEnabled?: boolean;
+  wishNote?: string;
   theme: SingerTheme;
   songs: SongItem[];
 }

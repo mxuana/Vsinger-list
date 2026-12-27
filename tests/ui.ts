@@ -390,7 +390,7 @@ export async function newFeaturesUI() {
     await runViewer(ow);
     await until(() => ow.document.querySelector('aside[aria-label*="OBS"]'), 'OBS widget mounted');
     assert.equal(ow.location.pathname, '/obs');
-    assert.equal(ow.document.documentElement.style.background, 'transparent');
+    await until(() => ow.document.documentElement.style.background === 'transparent', 'OBS transparent background');
     assert.ok(ow.document.body.textContent?.includes('3 首曲目'));
     assert.ok(ow.document.body.textContent?.includes('1 首代表作'));
   } finally {

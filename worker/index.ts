@@ -6,6 +6,7 @@ import { context, json, privateHeaders, type Context, type Session } from './aut
 import { blank, check, HttpError, normalize } from './profile';
 import { digest, hashPassword, randomKey } from './security';
 import { proxyAvatar } from './avatar';
+import { listStudioWishes, mutateStudioWish, submitPublicWish } from './wishes';
 
 interface Env {
   DB?: D1Database;
@@ -20,6 +21,95 @@ interface Body {
   profile: SingerProfile;
   expectedVersion: number;
   version: number;
+  wishId?: number;
+  wishAction?: string;
+}
+
+function escapeHtml(value: string) {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+async function serveViewerHtml(request: Request, env: Env, url: URL) {
+  const assetRes = await env.ASSETS.fetch(
+    new Request(new URL('/', request.url), { method: request.method === 'HEAD' ? 'HEAD' : 'GET' })
+  );
+  if (
+    request.method !== 'GET' ||
+    !env.DB ||
+    !assetRes.ok ||
+    !assetRes.headers.get('content-type')?.includes('text/html')
+  ) {
+    return assetRes;
+  }
+  const slug = hostSlug(url.hostname);
+  if (!slug) return assetRes;
+
+  const meta = await env.DB
+    .prepare(
+      `SELECT id,
+        json_extract(profile,'$.name') AS name,
+        json_extract(profile,'$.subtitle') AS subtitle,
+        json_extract(profile,'$.bio') AS bio,
+        json_extract(profile,'$.avatar') AS avatar,
+        json_array_length(profile,'$.songs') AS songCount
+      FROM singers WHERE slug=?`
+    )
+    .bind(slug)
+    .first<{
+      id: string;
+      name: string | null;
+      subtitle: string | null;
+      bio: string | null;
+      avatar: string | null;
+      songCount: number | null;
+    }>()
+    .catch(() => null);
+  if (!meta?.name) return assetRes;
+
+  const html = await assetRes.text();
+  if (!html.includes('</head>')) {
+    return new Response(html, { status: assetRes.status, headers: assetRes.headers });
+  }
+
+  const count = meta.songCount ?? 0;
+  const pageTitle = `${meta.name} · 专属歌单`;
+  const ogTitle = count > 0 ? `${meta.name} · 专属歌单（${count} 首）` : pageTitle;
+  const descParts = [meta.subtitle, meta.bio].map((s) => s?.trim()).filter(Boolean);
+  const description = descParts.length
+    ? descParts.join(' · ').slice(0, 140)
+    : `${meta.name} 的白昼声场专属歌单，点击歌名一键复制点歌指令。`;
+  const canonicalUrl = `${url.origin}/`;
+  const avatar = meta.avatar?.trim() || '';
+  const ogImage = avatar.startsWith('/avatars/')
+    ? `${url.origin}${avatar}`
+    : /^https:\/\//i.test(avatar)
+      ? `${url.origin}/api/avatar/${encodeURIComponent(meta.id)}`
+      : '';
+
+  const tags = [
+    `<meta name="description" content="${escapeHtml(description)}" />`,
+    `<meta property="og:type" content="website" />`,
+    `<meta property="og:site_name" content="白昼声场" />`,
+    `<meta property="og:title" content="${escapeHtml(ogTitle)}" />`,
+    `<meta property="og:description" content="${escapeHtml(description)}" />`,
+    `<meta property="og:url" content="${escapeHtml(canonicalUrl)}" />`,
+    ...(ogImage ? [`<meta property="og:image" content="${escapeHtml(ogImage)}" />`] : []),
+    `<meta name="twitter:card" content="summary" />`,
+    `<link rel="canonical" href="${escapeHtml(canonicalUrl)}" />`,
+  ].join('\n    ');
+
+  const injected = html
+    .replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtml(pageTitle)}</title>`)
+    .replace('</head>', `    ${tags}\n  </head>`);
+
+  const headers = new Headers(assetRes.headers);
+  headers.delete('content-length');
+  headers.set('content-type', 'text/html; charset=utf-8');
+  return new Response(injected, { status: assetRes.status, headers });
 }
 
 async function catalog(db: D1Database | undefined, url: URL) {
@@ -61,6 +151,7 @@ async function deleteSinger(c: Context, user: Session, id: string, confirmName: 
     sql(`DELETE FROM entry_keys WHERE account_id=(${account})`, ...args),
     sql(`DELETE FROM accounts WHERE role='singer' AND singer_id=(${target})`, ...args),
     sql(`DELETE FROM singer_versions WHERE singer_id=(${target})`, ...args),
+    sql(`DELETE FROM song_wishes WHERE singer_id=(${target})`, ...args),
     sql(`INSERT INTO audit_logs(actor,action,target) SELECT ?,'删除主播',? WHERE EXISTS (${target})`,
       user.id, id, ...args),
     sql(`DELETE FROM singers WHERE id=(${target})`, ...args),
@@ -127,6 +218,8 @@ async function accounts(c: Context, user: Session, path: string, write: boolean,
 
 async function edit(c: Context, user: Session, id: string, action: string, write: boolean, body: Body) {
   const { sql } = c;
+  if (!write && action === 'wishes') return listStudioWishes(c, id);
+  if (write && action === 'wishes/action') return mutateStudioWish(c, user, id, body);
   if (!write && action === 'history') {
     return json(
       (
@@ -266,6 +359,10 @@ export default {
         if (request.method === 'GET' && (path === '/api/catalog' || path === '/api/version')) {
           return await catalog(env.DB, url);
         }
+        if (request.method === 'POST' && path === '/api/wishes') {
+          check(env.DB, '暂时无法使用', 503);
+          return await submitPublicWish(request, env.DB, url);
+        }
         check(env.DB, '暂时无法使用', 503);
         return await api(request, context(request, env.DB), path);
       } catch (e) {
@@ -289,9 +386,7 @@ export default {
         });
       }
     }
-    // Serve the root asset directly, including for unknown routes and expired keys.
-    return env.ASSETS.fetch(
-      new Request(new URL('/', request.url), { method: request.method === 'HEAD' ? 'HEAD' : 'GET' })
-    );
+    // Serve the root asset directly (injecting per-singer OG metadata on bound subdomains).
+    return serveViewerHtml(request, env, url);
   },
 };
