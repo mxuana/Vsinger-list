@@ -73,6 +73,25 @@ export async function loginUI(mf: any, credential: { url: string; password: stri
       await until(() => document.querySelector('.gift')?.textContent === 'SC ¥85', 'custom price');
       assert.equal(document.querySelectorAll('.track').length, 1);
       assert.equal(button('保存并发布').disabled, false);
+      button('批量修改').click();
+      await until(() => document.querySelector('.batchItem'), 'batch mode');
+      button('全选本页').click();
+      await until(() => document.querySelector('.batchDock'), 'batch toolbar');
+      button('批量改档位 / 风格 / 语言').click();
+      await until(() => document.querySelector('dialog'), 'batch form');
+      const batch = document.querySelector('dialog')!;
+      assert.equal(button('保持原样', batch).getAttribute('aria-pressed'), 'true');
+      button('舰长', batch).click();
+      button('心动盲盒', batch).click();
+      await until(() => batch.querySelectorAll('.giftChoices [aria-pressed=true]').length === 2, 'two selected');
+      button('应用到草稿', batch).click();
+      const icons = () => Array.from(document.querySelectorAll('.trackRight .gift img'), (i) => i.getAttribute('alt'));
+      await until(() => icons().length === 2, 'batch applied');
+      assert.deepEqual(icons(), ['心动盲盒', '舰长']);
+      button('全选本页').click();
+      await until(() => document.querySelector('.batchDock'), 'reselect');
+      button('设免费').click();
+      await until(() => !document.querySelector('.gift'), 'clear both badges');
     }
   } finally {
     dom.window.close();
@@ -100,6 +119,13 @@ export async function crimsonRoutesUI() {
       assert.equal(w.document.title, '林粟月sky · 专属歌单');
       assert.equal(w.document.querySelectorAll('[data-song-id^="linsuyue-"]').length, 444);
       assert.equal(w.document.querySelectorAll('[data-song-id]').length, 444);
+      assert.equal(w.document.querySelectorAll('.dossier dt svg').length, 6);
+      for (const [name, count] of [['舰长', 417], ['SC', 27], ['心动盲盒', 417]] as const) {
+        const chip = Array.from(w.document.querySelectorAll('button')).find((b) => b.textContent === name)!;
+        chip.click();
+        await until(() => w.document.querySelectorAll('[data-song-id]').length === count, 'filter ' + name);
+        if (name !== 'SC') assert.equal(w.document.querySelectorAll('[data-song-id] img').length, 834);
+      }
     } finally {
       w.close();
     }
@@ -140,6 +166,7 @@ export async function viewerUI() {
     w.eval(viewerScript());
     await until(() => d.title.includes('版本1'), 'viewer fetched catalog');
     assert.equal(w.location.href, 'https://moxy.vsinglist.top/');
+    assert.equal(d.querySelector('.dossier'), null);
     const input = d.querySelector('input')!;
     Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, 'value')!.set!.call(input, '画');
     input.dispatchEvent(new w.Event('input', { bubbles: true }));

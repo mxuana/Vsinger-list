@@ -15,7 +15,10 @@ import {
   Search,
 } from 'lucide-react';
 import type { SingerProfile, SingerTheme } from '../src/types';
+import { copyToClipboard } from '../shared/clipboard';
+import { priceLabel } from '../shared/songs';
 import { PRESET_THEMES } from '../shared/themes';
+import { DossierEditor } from './DossierEditor';
 import { Modal, Songs } from './Songs';
 import { QrShareModal } from '../src/components/QrShareModal';
 import { songbookUrl } from '../shared/singerUrl';
@@ -98,33 +101,6 @@ function palette(theme: SingerTheme) {
   } as CSSProperties;
 }
 
-async function copyToClipboard(text: string, container?: HTMLElement | null): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // Fall through to execCommand inside current top-layer container
-  }
-  try {
-    const host = container || document.body;
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.setAttribute('readonly', '');
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    host.appendChild(ta);
-    ta.focus();
-    ta.select();
-    const ok = Boolean(document.execCommand('copy'));
-    host.removeChild(ta);
-    return ok;
-  } catch {
-    return false;
-  }
-}
-
 function Avatar({ avatar, name, sm }: { avatar?: string; name: string; sm?: boolean }) {
   return (
     <span className={'avatar' + (sm ? ' sm' : '')}>
@@ -184,6 +160,11 @@ function Details({ profile, update }: { profile: SingerProfile; update: (value: 
           <p>{profile.announcement || '暂无公告'}</p>
         </div>
       </section>
+
+      <DossierEditor
+        dossier={profile.dossier}
+        update={(dossier) => update({ ...profile, dossier })}
+      />
 
       <section className="sheet">
         <h2>画册主题外观</h2>
@@ -862,7 +843,7 @@ function App() {
               )
               .map((s) => (
                 <div key={s.id} style={{ padding: '5px 0', borderBottom: '1px solid var(--line)' }}>
-                  <strong>{s.title}</strong> · {s.artist || '—'} · {s.style} · {s.price?.label || '免费'}
+                  <strong>{s.title}</strong> · {s.artist || '—'} · {s.style} · {priceLabel(s) || '免费'}
                 </div>
               ))}
           </div>

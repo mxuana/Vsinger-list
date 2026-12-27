@@ -92,3 +92,16 @@ body {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+html:has(.dossier[open]) {
+  overflow: hidden;
+}
+
+/* Match preview and exported line breaks without embedding remote font subsets. */
+.song-poster,
+.song-poster .font-mono-num {
+  font-family: system-ui, sans-serif;
+}
+.song-poster .font-display-serif {
+  font-family: Georgia, 'Songti SC', SimSun, serif;
+}

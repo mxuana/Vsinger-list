@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { ALL_BADGE_TYPES, BILI_BADGE_META } from '../shared/badges';
 import { getStyleDotColor } from '../shared/styles';
-import { previewImport, sortSongsByLength } from '../shared/songs';
+import { getSongPrices, matchesPrice, priceFields, priceLabel, previewImport, songBadges, sortSongsByLength } from '../shared/songs';
 import type { BiliBadgeType, SongItem } from '../src/types';
 
 const languages = { zh: '中文', ja: '日语', en: '英语' };
@@ -90,7 +90,14 @@ function SongForm({
   const edit = typeof mode === 'object' ? mode : undefined;
   const batch = mode === 'batch',
     importing = mode === 'import';
-  const [badge, setBadge] = useState<string>(edit?.price?.type ?? (batch ? 'keep' : ''));
+  const original = edit ? getSongPrices(edit) : [];
+  // null is the batch-only "keep" state. An empty selection means free.
+  const [badges, setBadges] = useState<BiliBadgeType[] | null>(() =>
+    batch ? null : original.map((tag) => tag.type)
+  );
+  const [amount, setAmount] = useState(() =>
+    original.find((tag) => tag.type === 'sc')?.label?.replace(/\D/g, '') ?? '30'
+  );
   const [artistAction, setArtistAction] = useState<'keep' | 'set' | 'clear'>('keep');
   const [raw, setRaw] = useState('');
   const [formDirty, setFormDirty] = useState(false);
@@ -124,18 +131,14 @@ function SongForm({
     const style = value('style');
     const patch: Partial<SongItem> = {};
     if (style) patch.style = style;
-    if (badge !== 'keep')
-      patch.price = badge
-        ? {
-            type: badge as BiliBadgeType,
-            label:
-              badge === 'sc'
-                ? 'SC ¥' + Number(value('amount'))
-                : edit?.price?.type === badge && edit.price.label
-                  ? edit.price.label
-                  : BILI_BADGE_META[badge as BiliBadgeType].name,
-          }
-        : undefined;
+    if (badges) {
+      Object.assign(patch, priceFields(badges.map((type) => ({
+        type,
+        label: type === 'sc'
+          ? 'SC ¥' + Number(value('amount'))
+          : original.find((tag) => tag.type === type)?.label || BILI_BADGE_META[type].name,
+      }))));
+    }
     if (value('new') !== 'keep') patch.isNew = value('new') === 'yes';
     if (batch) {
       const langVal = value('lang');
@@ -310,30 +313,43 @@ function SongForm({
         </datalist>
 
         <div>
-          <small>点歌礼物</small>
-          <div className="row" style={{ marginTop: 6 }}>
-            {[...(batch ? ['keep'] : []), '', ...ALL_BADGE_TYPES].map((k) => {
-              const meta = BILI_BADGE_META[k as BiliBadgeType];
+          <small>点歌礼物 · 可多选{batch && '（替换原有礼物）'}</small>
+          <div className="row giftChoices" role="group" aria-label="点歌礼物">
+            {batch && (
+              <button type="button" className="btn sm" aria-pressed={badges === null}
+                onClick={() => { setBadges(null); setFormDirty(true); }}>
+                保持原样
+              </button>
+            )}
+            <button type="button" className="btn sm" aria-pressed={badges?.length === 0}
+              onClick={() => { setBadges([]); setFormDirty(true); }}>
+              {batch ? '设为免费' : '免费'}
+            </button>
+            {ALL_BADGE_TYPES.map((type) => {
+              const meta = BILI_BADGE_META[type];
+              const active = badges?.includes(type) ?? false;
               return (
                 <button
                   type="button"
-                  key={k}
+                  key={type}
                   className="btn sm"
-                  aria-pressed={k === badge}
+                  aria-pressed={active}
                   onClick={() => {
-                    setBadge(k);
+                    setBadges((prev) => prev?.includes(type)
+                      ? prev.filter((t) => t !== type)
+                      : [...(prev ?? []), type]);
                     setFormDirty(true);
                   }}
                 >
-                  {meta && <img src={meta.iconSrc} alt="" />}
-                  {meta?.name ?? (k ? '保持原样' : '免费')}
+                  <img src={meta.iconSrc} alt="" />
+                  {meta.name}
                 </button>
               );
             })}
           </div>
         </div>
 
-        {badge === 'sc' && (
+        {badges?.includes('sc') && (
           <label className="field">
             SC 金额（元）
             <input
@@ -342,7 +358,8 @@ function SongForm({
               required
               min={1}
               max={9999999}
-              defaultValue={edit?.price?.type === 'sc' ? edit.price.label?.replace(/\D/g, '') : '30'}
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
             />
           </label>
         )}
@@ -398,11 +415,8 @@ export function Songs({
   const scrollOnPageRef = useRef(false);
 
   const newCount = useMemo(() => songs.filter((s) => s.isNew).length, [songs]);
-  const hasFreeSongs = useMemo(() => songs.some((song) => !song.price), [songs]);
-  const activeBadges = useMemo(() => {
-    const present = new Set(songs.map((s) => s.price?.type).filter(Boolean));
-    return ALL_BADGE_TYPES.filter((t) => present.has(t));
-  }, [songs]);
+  const hasFreeSongs = useMemo(() => songs.some((s) => matchesPrice(s, 'free')), [songs]);
+  const activeBadges = useMemo(() => songBadges(songs), [songs]);
   const styleCounts = useMemo(() => {
     const map = new Map<string, number>();
     for (const s of songs) map.set(s.style, (map.get(s.style) || 0) + 1);
@@ -460,7 +474,7 @@ export function Songs({
         (s) =>
           (!lang || lang === s.lang) &&
           (!styleFilter || styleFilter === s.style) &&
-          (!filter || (filter === 'new' ? s.isNew : (s.price?.type ?? 'free') === filter)) &&
+          (!filter || (filter === 'new' ? s.isNew : matchesPrice(s, filter))) &&
           [s.title, s.artist, s.style].join(' ').toLowerCase().includes(q.trim().toLowerCase())
       ),
     [songs, lang, styleFilter, filter, q]
@@ -504,9 +518,11 @@ export function Songs({
     return () => cancelAnimationFrame(id);
   }, [current]);
   function toggle(items: SongItem[], on: boolean) {
-    const next = new Set(selected);
-    for (const s of items) on ? next.add(s.id) : next.delete(s.id);
-    select(next);
+    select((prev) => {
+      const next = new Set(prev);
+      for (const s of items) on ? next.add(s.id) : next.delete(s.id);
+      return next;
+    });
   }
   function invertItems(items: SongItem[]) {
     const next = new Set(selected);
@@ -547,10 +563,20 @@ export function Songs({
   }
 
   function renderSongRow(s: SongItem) {
-    const badge = s.price && BILI_BADGE_META[s.price.type];
+    const prices = getSongPrices(s);
     const isSelected = selected.has(s.id);
     const dotColor = getStyleDotColor(s.style, accent);
-    const giftLabel = badge ? s.price?.label || badge.name : '';
+    const giftLabel = priceLabel(s);
+    const gifts = prices.map((tag) => {
+      const badge = BILI_BADGE_META[tag.type];
+      return (
+        <span key={tag.type} className="gift" title={giftLabel}
+          style={{ color: badge.color, background: badge.bgTint }}>
+          <img alt={badge.name} src={badge.iconSrc} />
+          {tag.type === 'sc' && tag.label}
+        </span>
+      );
+    });
     const mobileMetaText = [s.artist, s.style].filter(Boolean).join(' · ') || languages[s.lang];
     return (
       <button
@@ -585,18 +611,8 @@ export function Songs({
                 新学
               </span>
             )}
-            {badge && (
-              <span
-                className="gift"
-                style={{ color: badge.color, background: badge.bgTint }}
-                title={giftLabel}
-                aria-label={giftLabel}
-              >
-                <img alt="" src={badge.iconSrc} />
-                {s.price?.type === 'sc' && s.price.label ? s.price.label : null}
-              </span>
-            )}
-            {!batchMode && !badge && !s.isNew && <span className="editHint">编辑</span>}
+            {gifts}
+            {!batchMode && !prices.length && !s.isNew && <span className="editHint">编辑</span>}
           </div>
         </div>
 
@@ -610,16 +626,7 @@ export function Songs({
                 新学
               </span>
             )}
-            {badge && (
-              <span
-                className="gift"
-                style={{ color: badge.color, background: badge.bgTint }}
-                aria-label={giftLabel}
-              >
-                <img alt="" src={badge.iconSrc} />
-                {s.price?.type === 'sc' && s.price.label ? s.price.label : null}
-              </span>
-            )}
+            {gifts}
           </span>
         </div>
       </button>
@@ -886,7 +893,7 @@ export function Songs({
             <button type="button" className="btn primary sm" onClick={() => setMode('batch')}>
               批量改档位 / 风格 / 语言
             </button>
-            <button type="button" className="btn sm" onClick={() => quickPatch({ price: undefined }, '设为免费')}>
+            <button type="button" className="btn sm" onClick={() => quickPatch(priceFields([]), '设为免费')}>
               设免费
             </button>
             <button type="button" className="btn sm" onClick={() => quickPatch({ isNew: true }, '标为新学')}>
@@ -919,7 +926,7 @@ export function Songs({
                   <button
                     type="button"
                     className="btn ghost sm"
-                    onClick={() => quickPatch({ price: undefined }, '设为免费')}
+                    onClick={() => quickPatch(priceFields([]), '设为免费')}
                   >
                     一键设免费
                   </button>

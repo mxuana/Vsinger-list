@@ -14,7 +14,8 @@ import { BiliBadgeType, SingerProfile, SongItem } from './types';
 import { useCatalog } from './useCatalog';
 import { DaylightVinylHero } from './components/DaylightVinylHero';
 import { getStyleDotColor, SongRow } from './components/SongRow';
-import { ALL_BADGE_TYPES, BILI_BADGE_META } from './components/BiliBadge';
+import { matchesPrice, songBadges } from '../shared/songs';
+import { BILI_BADGE_META } from './components/BiliBadge';
 import { PosterExporterModal } from './components/PosterExporterModal';
 import { QrShareModal } from './components/QrShareModal';
 import { singerSlug } from '../shared/singerUrl';
@@ -289,25 +290,14 @@ export function App() {
     [singer]
   );
 
-  const hasFreeSongs = useMemo(() => singer?.songs.some((song) => !song.price), [singer]);
-  const activeSingerBadges = useMemo(() => {
-    if (!singer) return [];
-    const present = new Set(singer.songs.map((s) => s.price?.type).filter(Boolean));
-    return ALL_BADGE_TYPES.filter((t) => present.has(t));
-  }, [singer]);
+  const hasFreeSongs = useMemo(() => singer?.songs.some((song) => matchesPrice(song, 'free')), [singer]);
+  const activeSingerBadges = useMemo(() => songBadges(singer?.songs ?? []), [singer]);
 
   const filteredSongs = useMemo(() => {
     if (!singer) return [];
     const q = searchQuery.trim().toLowerCase();
     return singer.songs.filter((song) => {
-      if (activeFilter === 'free' && song.price) return false;
-      if (activeFilter === 'new' && !song.isNew) return false;
-      if (
-        activeFilter &&
-        activeFilter !== 'free' &&
-        activeFilter !== 'new' &&
-        song.price?.type !== activeFilter
-      ) {
+      if (activeFilter && !(activeFilter === 'new' ? song.isNew : matchesPrice(song, activeFilter))) {
         return false;
       }
       if (!q) return true;

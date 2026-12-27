@@ -787,6 +787,22 @@ button:disabled {
   min-width: 0;
 }
 
+.giftChoices {
+  margin-top: 6px;
+}
+.giftChoices .btn[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1px var(--accent);
+  border-color: var(--accent);
+}
+.giftChoices img {
+  width: 16px;
+  height: 16px;
+}
+.trackRight, .mobileBadges {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 48%;
+}
 .trackRight {
   display: flex;
   align-items: center;
@@ -940,6 +956,33 @@ button:disabled {
   color: var(--text);
 }
 
+.dossierEditor summary {
+  font-size: 17px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.dossierRows {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.dossierRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr) auto;
+  align-items: start;
+  gap: 10px;
+  margin-top: 12px;
+}
+.dossierRow button {
+  margin-top: 26px;
+}
+@media (max-width: 540px) {
+  .dossierRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .dossierRow label:nth-child(2) {
+    grid-area: 2 / 1 / 3 / -1;
+  }
+}
 form.stack {
   display: grid;
   gap: 14px;
@@ -1039,7 +1082,12 @@ textarea {
   box-shadow: 0 12px 34px rgba(35, 40, 52, 0.14);
   color: var(--text);
   font-size: 13px;
+  width: max-content;
   max-width: calc(100vw - 24px);
+  overflow-wrap: anywhere;
+}
+.notice > button {
+  flex-shrink: 0;
 }
 .notice.err {
   border-color: rgba(185, 56, 72, 0.35);
@@ -1077,6 +1125,12 @@ dialog::backdrop {
 }
 .modalInner {
   padding: clamp(18px, 3vw, 26px);
+}
+.modalInner > .line {
+  flex-wrap: nowrap;
+}
+.modalInner > .line h2 {
+  font-size: clamp(16px, 5vw, 18px);
 }
 .modalInner > * + * {
   margin-top: 14px;

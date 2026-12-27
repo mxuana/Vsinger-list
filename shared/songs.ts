@@ -1,4 +1,32 @@
-import type { SongItem } from '../src/types';
+import type { SongItem, SongPriceTag } from '../src/types';
+import { ALL_BADGE_TYPES, BILI_BADGE_META } from './badges';
+
+type Pricing = Pick<SongItem, 'price' | 'prices'>;
+
+// The array is authoritative. Old profiles and snapshots only contain price.
+export function getSongPrices(song: Pricing): SongPriceTag[] {
+  return song.prices ?? (song.price ? [song.price] : []);
+}
+
+export function priceFields(tags: SongPriceTag[]): Pricing {
+  const sorted = ALL_BADGE_TYPES.flatMap((type) => tags.find((tag) => tag.type === type) ?? []);
+  // Both keys must be present when spreading a patch over a previous multi-tag song.
+  return { price: sorted[0], prices: sorted.length > 1 ? sorted : undefined };
+}
+
+export function priceLabel(song: Pricing) {
+  return getSongPrices(song).map((tag) => tag.label || BILI_BADGE_META[tag.type].name).join(' ? ');
+}
+
+export function songBadges(songs: SongItem[]) {
+  const present = new Set(songs.flatMap(getSongPrices).map((tag) => tag.type));
+  return ALL_BADGE_TYPES.filter((type) => present.has(type));
+}
+
+export function matchesPrice(song: Pricing, filter: string) {
+  const tags = getSongPrices(song);
+  return filter === 'free' ? !tags.length : tags.some((tag) => tag.type === filter);
+}
 
 /**
  * Detect song language automatically for batch imports

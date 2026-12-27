@@ -20,6 +20,7 @@ export interface SongItem {
   lang: 'zh' | 'ja' | 'en';
   style: string;
   price?: SongPriceTag;
+  prices?: SongPriceTag[];
   isNew?: boolean;
 }
 
@@ -39,7 +40,19 @@ export interface SingerTheme {
   discGradient?: string;
 }
 
+export interface SingerDossier {
+  fanGroup?: string;
+  musicAccount?: string;
+  profileFacts?: Array<{ label: string; value: string }>;
+  lore?: string;
+  guardPerks?: Array<{ tier: string; items: string }>;
+  bonusTitle?: string;
+  bonusNote?: string;
+  bonusItems?: Array<{ label: string; reward: string }>;
+}
+
 export interface SingerProfile {
+  dossier?: SingerDossier;
   id: string;
   name: string;
   englishTag: string;

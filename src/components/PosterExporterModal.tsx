@@ -3,7 +3,8 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { toBlob, toPng } from 'html-to-image';
 import { X, Download, Copy, Check, Loader2, Radio } from 'lucide-react';
 import { SingerProfile, SongItem } from '../types';
-import { ALL_BADGE_TYPES, BILI_BADGE_META } from './BiliBadge';
+import { songBadges } from '../../shared/songs';
+import { SongBadges, BILI_BADGE_META } from './BiliBadge';
 import { getStyleDotColor } from './SongRow';
 
 interface PosterExporterModalProps {
@@ -15,6 +16,20 @@ interface PosterExporterModalProps {
 }
 
 const POSTER_WIDTH = 920;
+// Thousands of nodes make copying every computed style and every CJK font subset prohibitively large.
+const posterOptions = {
+  pixelRatio: 2,
+  width: POSTER_WIDTH,
+  skipFonts: true,
+  includeStyleProperties: [
+    'display', 'position', 'inset', 'z-index', 'box-sizing', 'overflow', 'object-fit',
+    'width', 'height', 'min-width', 'min-height', 'max-width', 'margin', 'padding',
+    'grid-template-columns', 'gap', 'flex', 'flex-wrap', 'align-items', 'justify-content',
+    'background', 'border-top', 'border-bottom', 'border-left', 'border-right', 'border-radius',
+    'box-shadow', 'opacity', 'color', 'font-family', 'font-size', 'font-weight', 'line-height',
+    'letter-spacing', 'text-transform', 'white-space', 'overflow-wrap', 'fill', 'stroke',
+  ],
+};
 
 /**
  * 一键提取高清长图引擎 (2x Retina PNG = 1840px 宽超清长图)
@@ -47,10 +62,7 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
     [singer.songs, onlyNew]
   );
 
-  const usedBadges = useMemo(() => {
-    const present = new Set(songs.map((s) => s.price?.type).filter(Boolean));
-    return ALL_BADGE_TYPES.filter((t) => present.has(t));
-  }, [songs]);
+  const usedBadges = useMemo(() => songBadges(songs), [songs]);
 
   const styleGroups = useMemo(() => {
     const map = new Map<string, SongItem[]>();
@@ -92,9 +104,7 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
     setExporting('download');
     try {
       const dataUrl = await toPng(posterRef.current, {
-        pixelRatio: 2,
-        cacheBust: true,
-        width: POSTER_WIDTH,
+        ...posterOptions,
         backgroundColor: singer.theme.bgPage,
       });
       const link = document.createElement('a');
@@ -116,9 +126,7 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
     setExporting('copy');
     try {
       const blob = await toBlob(posterRef.current, {
-        pixelRatio: 2,
-        cacheBust: true,
-        width: POSTER_WIDTH,
+        ...posterOptions,
         backgroundColor: singer.theme.bgPage,
       });
       if (!blob) throw new Error('Empty blob');
@@ -135,7 +143,6 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
   };
 
   const renderSongCell = (song: SongItem) => {
-    const badgeMeta = song.price ? BILI_BADGE_META[song.price.type] : null;
     const dotColor = getStyleDotColor(song.style, singer.theme.accent);
     return (
       <div
@@ -162,25 +169,13 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex max-w-[46%] shrink-0 flex-wrap items-center justify-end gap-1">
           {song.isNew && (
             <span className="inline-flex items-center rounded-full bg-[#E8F8F0] px-1.5 py-[1px] text-[9.5px] font-semibold text-[#1D8A5E]">
               新学
             </span>
           )}
-          {badgeMeta && (
-            <span
-              className="inline-flex items-center gap-0.5 rounded-full px-1 py-0.5"
-              style={{ backgroundColor: badgeMeta.bgTint, color: badgeMeta.color }}
-            >
-              <img src={badgeMeta.iconSrc} alt="" className="h-3.5 w-3.5 object-contain" />
-              {song.price?.type === 'sc' && song.price.label && (
-                <span className="font-mono-num text-[9.5px] font-medium">
-                  {song.price.label.replace(/^SC\s*/i, '')}
-                </span>
-              )}
-            </span>
-          )}
+          <SongBadges song={song} poster />
         </div>
       </div>
     );
@@ -351,11 +346,11 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
                   {/* === ACTUAL UNSCALED 920px EXPORTED HD POSTER DOM === */}
                   <div
                     ref={posterRef}
+                    className="song-poster"
                     style={{
                       width: `${POSTER_WIDTH}px`,
                       backgroundColor: singer.theme.bgPage,
                       color: '#232834',
-                      fontFamily: "'Inter', 'Noto Sans SC', sans-serif",
                     }}
                   >
                     {/* Poster Hero Header */}

@@ -6,7 +6,8 @@ import { pbkdf2Sync } from 'node:crypto';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { catalogSQL, accountsSQL } from '../scripts/bootstrap-d1.mjs';
 import { SINGERS } from '../src/data/singers';
-import { previewImport, sortSongsByLength, getEffectiveLength } from '../shared/songs';
+import { normalize, HttpError } from '../worker/profile';
+import { getSongPrices, matchesPrice, songBadges, priceFields, previewImport, sortSongsByLength, getEffectiveLength } from '../shared/songs';
 import { hashPassword, randomKey, verifyPassword } from '../worker/security';
 
 const fixture = {
@@ -144,6 +145,47 @@ test('preview deduplicates against existing songs and imported rows, sorting is 
   );
 });
 
+test('pricing keeps legacy snapshots, canonicalizes mixed tags and clears old batch fields', () => {
+  const song = SINGERS[2].songs[0];
+  const saved = (changes: object) => JSON.parse(normalize({
+    ...SINGERS[0], songs: [{ ...song, prices: undefined, ...changes }],
+  }, 'test')).songs[0];
+  const legacy = saved({ price: { type: 'flower' } });
+  assert.deepEqual(getSongPrices(legacy), [{ type: 'flower' }]);
+  assert.equal(legacy.prices, undefined);
+  const sc = { type: 'sc', label: 'SC ¥30' };
+  const captain = { type: 'captain' };
+  const multi = saved({ prices: [captain, sc, captain] });
+  assert.deepEqual(multi.price, sc);
+  assert.deepEqual(multi.prices, [sc, captain]);
+  assert.deepEqual(songBadges([multi, legacy]), ['flower', 'sc', 'captain']);
+  assert.ok(matchesPrice(multi, 'captain') && matchesPrice(multi, 'sc'));
+  assert.ok(!matchesPrice(multi, 'free') && !matchesPrice(multi, 'flower'));
+  assert.ok(matchesPrice({ ...multi, ...priceFields([]) }, 'free'));
+  assert.deepEqual(getSongPrices({ ...multi, ...priceFields([{ type: 'medal' }]) }), [{ type: 'medal' }]);
+  assert.deepEqual(getSongPrices(saved({ prices: [] })), []);
+  for (const prices of [null, {}, [null], [captain, { type: 'sc', label: 'SC ¥0' }],
+    [captain, { type: 'fake' }], Array(9).fill(captain)]) {
+    assert.throws(() => saved({ prices }), HttpError);
+  }
+});
+
+test('optional dossier normalizes plain text, drops blank fields and validates rows', () => {
+  const save = (dossier: unknown) => JSON.parse(normalize({ ...SINGERS[0], dossier } as any, 'test'));
+  assert.deepEqual(save(SINGERS[2].dossier).dossier, SINGERS[2].dossier);
+  assert.ok(!('dossier' in save(undefined)));
+  assert.ok(!('dossier' in save({ lore: '  ', profileFacts: [{ label: '', value: '' }], guardPerks: [] })));
+  assert.deepEqual(save({ fanGroup: ' 123 ', extra: 'ignore', bonusItems: [
+    { label: ' 2 ', reward: ' 礼物 ', html: '<bad>' },
+  ] }).dossier, { fanGroup: '123', bonusItems: [{ label: '2', reward: '礼物' }] });
+  for (const bad of [null, [], 3, { lore: '<script>alert(1)</script>' }, { lore: 'a'.repeat(2001) },
+    { fanGroup: 12 }, { musicAccount: [] }, { profileFacts: {} }, { guardPerks: [null] },
+    { guardPerks: [{ tier: '舰长', items: '' }] }, { bonusItems: Array(25).fill({}) },
+    { bonusItems: [{ label: '1', reward: '<img onerror=x>' }] }]) {
+    assert.throws(() => save(bad), HttpError);
+  }
+});
+
 test('absent or empty D1 keeps viewer available', async () => {
   for (const d1Databases of [[], ['DB']]) {
     const empty = new Miniflare(convertV4MiniflareOptions({ ...fixture, d1Databases }));
@@ -198,7 +240,12 @@ test('Crimson Shrine seed preserves song tiers, versions, credentials and host i
   assert.deepEqual(sortSongsByLength(songs), songs);
   assert.deepEqual(['zh', 'ja', 'en'].map(lang => songs.filter(s => s.lang === lang).length), [409, 21, 14]);
   assert.deepEqual(['SC ¥30', 'SC ¥50'].map(label => songs.filter(s => s.price?.label === label).length), [13, 14]);
-  assert.equal(songs.filter(s => s.price?.type === 'blindbox_heart').length, 417);
+  const regular = songs.filter((s) => matchesPrice(s, 'blindbox_heart'));
+  assert.equal(regular.length, 417);
+  assert.equal(songs.filter((s) => matchesPrice(s, 'captain')).length, 417);
+  assert.ok(regular.every((s) => s.price?.type === 'blindbox_heart' && s.prices?.length === 2 &&
+    s.prices[1].type === 'captain'));
+  assert.deepEqual(profile.dossier, SINGERS[2].dossier);
   assert.equal(songs.filter(s => s.title === '赤伶').length, 2);
   assert.equal(songs.filter(s => s.title === '放空').length, 1);
   assert.equal(songs.some(s => s.isNew), false);

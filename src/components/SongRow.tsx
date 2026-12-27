@@ -2,7 +2,8 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import { Check } from 'lucide-react';
 import { SongItem } from '../types';
-import { BILI_BADGE_META } from './BiliBadge';
+import { getSongPrices } from '../../shared/songs';
+import { SongBadges } from './BiliBadge';
 import { STYLE_DOT_COLOR, getStyleDotColor } from '../../shared/styles';
 
 export { STYLE_DOT_COLOR, getStyleDotColor };
@@ -38,7 +39,6 @@ export const SongRow: React.FC<SongRowProps> = React.memo(
     onHover,
     onSelect,
   }) => {
-    const badgeMeta = song.price ? BILI_BADGE_META[song.price.type] : null;
     const dotColor = getStyleDotColor(song.style, accent);
 
     const innerContent = (
@@ -99,7 +99,7 @@ export const SongRow: React.FC<SongRowProps> = React.memo(
         </div>
 
         {/* Right: Optical-calibrated Badges / Micro Equalizer → Check */}
-        <div className="relative z-10 flex shrink-0 items-center gap-1">
+        <div className="relative z-10 flex max-w-[46%] shrink-0 flex-wrap items-center justify-end gap-1">
           {isCopied ? (
             <span
               className="inline-flex items-center gap-1 text-[11.5px] font-medium"
@@ -119,31 +119,9 @@ export const SongRow: React.FC<SongRowProps> = React.memo(
                 </span>
               )}
 
-              {badgeMeta && (
-                <span
-                  className="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5"
-                  style={{
-                    backgroundColor: badgeMeta.bgTint,
-                    color: badgeMeta.color,
-                  }}
-                  title={song.price?.label || badgeMeta.name}
-                >
-                  <img
-                    src={badgeMeta.iconSrc}
-                    alt={badgeMeta.name}
-                    className="h-3.5 w-3.5 shrink-0 object-contain"
-                    loading="lazy"
-                    draggable={false}
-                  />
-                  {song.price?.type === 'sc' && song.price.label && (
-                    <span className="font-mono-num text-[10px] font-medium leading-none">
-                      {song.price.label.replace(/^SC\s*/i, '')}
-                    </span>
-                  )}
-                </span>
-              )}
+              <SongBadges song={song} />
 
-              {isHovered && !badgeMeta && !song.isNew && (
+              {isHovered && !getSongPrices(song).length && !song.isNew && (
                 <span className="inline-flex h-3 items-end gap-[2px] pr-0.5" aria-hidden="true">
                   {[0.5, 1, 0.7].map((h, i) => (
                     <span

@@ -1,3 +1,4 @@
+import { priceFields } from '../../shared/songs';
 import type { SongItem } from '../types';
 
 // https://linsuyue.ayud.top/ · 445 条公开记录中《放空》完全重复一次。
@@ -456,7 +457,10 @@ export const LINSUYUE_SONGS: SongItem[] = LINSUYUE_RAW.map(([title, style, lang,
   style,
   lang,
   artist,
-  price: sc
-    ? { type: 'sc', label: `SC ¥${sc}` }
-    : { type: 'blindbox_heart', label: '心动盲盒 ×1 或人气票 ×150' },
+  ...priceFields(sc
+    ? [{ type: 'sc', label: `SC ¥${sc}` }]
+    : [
+        { type: 'blindbox_heart', label: '心动盲盒 ×1 或人气票 ×150' },
+        { type: 'captain', label: '舰长' },
+      ]),
 }));

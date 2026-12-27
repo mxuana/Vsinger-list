@@ -1,7 +1,8 @@
-import type { SingerProfile, SongItem } from '../src/types';
+import type { SingerDossier, SingerProfile, SongItem } from '../src/types';
 import { PRESET_THEMES } from '../shared/themes';
 import { ALL_BADGE_TYPES } from '../shared/badges';
-import { sortSongsByLength } from '../shared/songs';
+import { dossierLimits as limits } from '../shared/dossier';
+import { getSongPrices, priceFields, sortSongsByLength } from '../shared/songs';
 
 export class HttpError extends Error {
   constructor(
@@ -52,6 +53,42 @@ export function blank(id: string, name: string): SingerProfile {
   };
 }
 
+function normalizeDossier(raw: SingerDossier) {
+  check(raw && typeof raw === 'object' && !Array.isArray(raw), '角色档案格式有误');
+  function text(value: unknown, max: number) {
+    if (value === undefined) return '';
+    check(typeof value === 'string' && value.length <= max, '档案内容格式有误或超过字数限制');
+    check(!/[<>\x00-\x08\x0b\x0c\x0e-\x1f]/.test(value), '档案请使用纯文本，不能包含尖括号或控制字符');
+    return value.trim();
+  }
+  function pairs<K extends string, V extends string>(
+    rows: unknown, left: K, right: V, bounds: Record<K | V | 'count', number>
+  ) {
+    if (rows === undefined) return [];
+    check(Array.isArray(rows) && rows.length <= bounds.count, '档案条目格式或数量有误');
+    return rows.flatMap((row) => {
+      check(row && typeof row === 'object' && !Array.isArray(row), '档案条目格式有误');
+      const key = text(row[left], bounds[left]);
+      const value = text(row[right], bounds[right]);
+      if (!key && !value) return [];
+      check(key && value, '请完整填写档案条目，或清空这一行');
+      return [{ [left]: key, [right]: value } as Record<K | V, string>];
+    });
+  }
+  const data: SingerDossier = {};
+  for (const key of ['fanGroup', 'musicAccount', 'lore', 'bonusTitle', 'bonusNote'] as const) {
+    const value = text(raw[key], limits[key]);
+    if (value) data[key] = value;
+  }
+  const facts = pairs(raw.profileFacts, 'label', 'value', limits.profileFacts);
+  const perks = pairs(raw.guardPerks, 'tier', 'items', limits.guardPerks);
+  const rewards = pairs(raw.bonusItems, 'label', 'reward', limits.bonusItems);
+  if (facts.length) data.profileFacts = facts;
+  if (perks.length) data.guardPerks = perks;
+  if (rewards.length) data.bonusItems = rewards;
+  return Object.keys(data).length ? data : undefined;
+}
+
 export function normalize(input: SingerProfile, id: string) {
   check(input && Array.isArray(input.songs) && input.songs.length <= 5000, '每份歌单最多 5000 首');
   const theme = PRESET_THEMES.find((t) => t.theme.accent === input.theme?.accent)?.theme;
@@ -72,16 +109,19 @@ export function normalize(input: SingerProfile, id: string) {
       style: field(s.style, 60, true).trim(),
       isNew: s.isNew === true || undefined,
     };
-    if (s.price) {
-      check(ALL_BADGE_TYPES.includes(s.price.type));
-      const label = field(s.price.label ?? '', 40);
-      if (s.price.type === 'sc') check(/^SC ¥[1-9]\d{0,6}$/.test(label), 'SC 金额应为正整数，最多七位');
-      song.price = { type: s.price.type, label: label || undefined };
-    }
+    if (s.prices !== undefined) check(Array.isArray(s.prices) && s.prices.length <= ALL_BADGE_TYPES.length);
+    const tags = getSongPrices(s).map((tag) => {
+      check(tag && ALL_BADGE_TYPES.includes(tag.type), '点歌礼物类型有误');
+      const label = field(tag.label ?? '', 40);
+      if (tag.type === 'sc') check(/^SC ¥[1-9]\d{0,6}$/.test(label), 'SC 金额应为正整数，最多七位');
+      return { type: tag.type, label: label || undefined };
+    });
+    Object.assign(song, priceFields(tags));
     return song;
   });
   const profile: SingerProfile = {
     ...blank(id, input.name),
+    dossier: input.dossier === undefined ? undefined : normalizeDossier(input.dossier),
     theme,
     songs: sortSongsByLength(songs),
     avatar: link(input.avatar ?? '', true),

@@ -1,6 +1,7 @@
 import React from 'react';
-import { SongPriceTag } from '../types';
+import { SongItem, SongPriceTag } from '../types';
 
+import { getSongPrices, priceLabel } from '../../shared/songs';
 import { BILI_BADGE_META } from '../../shared/badges';
 export { ALL_BADGE_TYPES, BILI_BADGE_META } from '../../shared/badges';
 
@@ -37,3 +38,31 @@ export const BiliBadge: React.FC<BiliBadgeProps> = ({ price, compact = false }) 
     </span>
   );
 };
+
+export function SongBadges({ song, poster = false }: { song: SongItem; poster?: boolean }) {
+  const title = priceLabel(song);
+  return getSongPrices(song).map((tag) => {
+    const meta = BILI_BADGE_META[tag.type];
+    return (
+      <span
+        key={tag.type}
+        className="inline-flex max-w-full items-center gap-0.5 rounded-full py-0.5"
+        style={{ background: meta.bgTint, color: meta.color, paddingInline: poster ? 4 : 6 }}
+        title={title}
+      >
+        <img
+          src={meta.iconSrc}
+          alt={meta.name}
+          className="h-3.5 w-3.5 shrink-0 object-contain"
+          loading={poster ? 'eager' : 'lazy'}
+          draggable={false}
+        />
+        {tag.type === 'sc' && tag.label && (
+          <span className="font-mono-num wrap-anywhere text-[10px] font-medium leading-none">
+            {tag.label.replace(/^SC\s*/i, '')}
+          </span>
+        )}
+      </span>
+    );
+  });
+}

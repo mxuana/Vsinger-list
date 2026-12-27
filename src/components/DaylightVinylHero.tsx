@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useMotionValue, useSpring, useTransform } from 'framer-motion';
 import { ArrowUpRight } from 'lucide-react';
+import { DossierCard } from './DossierCard';
 import { SingerProfile } from '../types';
 
 interface DaylightVinylHeroProps {
@@ -623,21 +624,24 @@ export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({ singer, to
               </p>
             </div>
 
-            <motion.a
-              href={singer.spaceUrl}
-              target="_blank"
-              rel="noreferrer"
-              whileHover={{ scale: 1.025 }}
-              whileTap={{ scale: 0.96 }}
-              className="inline-flex shrink-0 items-center justify-center gap-1 self-start rounded-full px-4 py-1.5 text-[12px] font-medium text-white shadow-[0_4px_14px_rgba(59,94,145,0.24)] sm:self-auto"
-              style={{
-                background:
-                  singer.theme.ctaGradient || 'linear-gradient(90deg, #FF76A0 0%, #FB7299 100%)',
-              }}
-            >
-              <span>{singer.spaceUrl.startsWith('https://space.bilibili.com/') ? 'B站主页' : 'B站直播间'}</span>
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </motion.a>
+            <div className={singer.dossier ? 'flex shrink-0 flex-wrap items-center gap-2 sm:max-lg:flex-col' : 'contents'}>
+              {singer.dossier && <DossierCard key={singer.id} singer={singer} dossier={singer.dossier} />}
+              <motion.a
+                href={singer.spaceUrl}
+                target="_blank"
+                rel="noreferrer"
+                whileHover={{ scale: 1.025 }}
+                whileTap={{ scale: 0.96 }}
+                className="inline-flex shrink-0 items-center justify-center gap-1 self-start rounded-full px-4 py-1.5 text-[12px] font-medium text-white shadow-[0_4px_14px_rgba(59,94,145,0.24)] sm:self-auto"
+                style={{
+                  background:
+                    singer.theme.ctaGradient || 'linear-gradient(90deg, #FF76A0 0%, #FB7299 100%)',
+                }}
+              >
+                <span>{singer.spaceUrl.startsWith('https://space.bilibili.com/') ? 'B站主页' : 'B站直播间'}</span>
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </motion.a>
+            </div>
           </motion.div>
         </AnimatePresence>
       </div>
