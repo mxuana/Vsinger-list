@@ -12,3 +12,4 @@ Thumbs.db
 worker/generated/
 *.sql
 !migrations/*.sql
+qr_exports/

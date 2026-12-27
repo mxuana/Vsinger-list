@@ -13,6 +13,29 @@ const fixture = {
   modules: true,
   scriptPath: '.wrangler/test/index.js',
   compatibilityDate: '2026-01-01',
+  outboundService: async (req: Request) => {
+    const url = new URL(req.url);
+    if (url.hostname === 'cloudflare-dns.com') {
+      const v6 = url.searchParams.get('type') === 'AAAA';
+      const privateHost = url.searchParams.get('name') === 'mixed.example';
+      return Response.json({ Status: 0, Answer: [
+        { type: v6 ? 28 : 1, data: v6 ? (privateHost ? 'fd00::1' : '2606:4700::1111') : '1.1.1.1' },
+      ] });
+    }
+    if (url.hostname !== 'cdn.example' || req.headers.has('Cookie') || req.headers.has('X-CSRF-Token'))
+      return new Response('Unexpected destination or leaked headers', { status: 500 });
+    if (url.pathname === '/redirect') return Response.redirect('https://169.254.169.254/avatar');
+    if (url.pathname === '/alias') return Response.redirect('https://cdn.example/pic');
+    if (url.pathname === '/text') return new Response('not a photo');
+    if (url.pathname === '/fake') return new Response('<html>', { headers: { 'Content-Type': 'image/png' } });
+    if (url.pathname === '/large') return new Response(new ReadableStream({
+      start(controller) {
+        for (let i = 0; i < 6; i++) controller.enqueue(new Uint8Array(1024 * 1024));
+        controller.close();
+      },
+    }), { headers: { 'Content-Type': 'image/png' } });
+    return new Response(readFileSync('public/avatars/moxy.jpg'), { headers: { 'Content-Type': 'image/jpeg' } });
+  },
   serviceBindings: { ASSETS: (r: Request) => new Response('viewer ' + new URL(r.url).pathname) },
 };
 const mf = new Miniflare(convertV4MiniflareOptions({ ...fixture, d1Databases: ['DB'] }));
@@ -58,7 +81,8 @@ async function client(credential: Credential, url = credential.url) {
       },
       body: body && JSON.stringify(body),
     });
-    const data = (await res.json()) as any;
+    const data = res.headers.get('content-type')?.startsWith('image/')
+      ? await res.arrayBuffer() : (await res.json()) as any;
     return { data, status: res.status, set: res.headers.get('set-cookie') };
   }
   async function login() {
@@ -215,6 +239,47 @@ test('Origin + CSRF required at login and on write, singer cannot access admin o
   assert.equal((await c.api('me/history')).data.length, 4);
 });
 
+test('avatar proxy only reads the stored target and checks DNS, redirects, MIME and streamed size', async () => {
+  const db = await mf.getD1Database('DB');
+  const get = () => mf.dispatchFetch(origin + '/api/avatar/test-qr?url=https://cdn.example/pic');
+  assert.equal((await get()).status, 404);
+  const set = async (avatar: string) => {
+    await db.prepare("INSERT INTO singers(id,slug,profile) VALUES('test-qr','test-qr',?) ON CONFLICT(id) DO UPDATE SET profile=excluded.profile,version=version+1")
+      .bind(JSON.stringify({ id: 'test-qr', avatar, songs: [] })).run();
+    return get();
+  };
+  try {
+    for (const host of ['localhost.', 'local.localhost', '127.1', '0x7f000001', '10.1.2.3', '172.20.1.2',
+      '192.168.0.1', '100.64.1.2', '[::1]', '[::ffff:127.0.0.1]', '[fe80::1]', 'mixed.example', 'user@cdn.example'])
+      assert.equal((await set('https://' + host + '/pic')).status, 400, host);
+    assert.equal((await set('http://cdn.example/pic')).status, 400);
+    assert.equal((await set('https://cdn.example/redirect')).status, 400);
+    assert.equal((await set('https://cdn.example/text')).status, 415);
+    assert.equal((await set('https://cdn.example/fake')).status, 415);
+    assert.equal((await set('https://cdn.example/large')).status, 413);
+    const res = await set('https://cdn.example/alias');
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('cache-control'), 'public, max-age=3600');
+    assert.deepEqual(Buffer.from(await res.arrayBuffer()), readFileSync('public/avatars/moxy.jpg'));
+  } finally {
+    await db.prepare("DELETE FROM singer_versions WHERE singer_id='test-qr'").run();
+    await db.prepare("DELETE FROM singers WHERE id='test-qr'").run();
+  }
+});
+
+test('draft avatar requires a session, origin and CSRF, and uses the same target checks', async () => {
+  const c = await client(moxy);
+  const draft = { avatar: 'https://cdn.example/pic' };
+  assert.equal((await c.api('avatar-preview', draft)).status, 403);
+  await c.login();
+  for (const headers of [{ 'X-CSRF-Token': '' }, { Origin: 'https://other.vsinglist.top' }])
+    assert.equal((await c.api('avatar-preview', draft, headers)).status, 403);
+  assert.equal((await c.api('avatar-preview', { avatar: 'https://127.0.0.1/pic' })).status, 400);
+  const res = await c.api('avatar-preview', draft);
+  assert.equal(res.status, 200);
+  assert.deepEqual(Buffer.from(res.data), readFileSync('public/avatars/moxy.jpg'));
+});
+
 test('account cooldown after 5 failures and exponential backoff after retry', async () => {
   const c = await client(koi);
   for (let i = 0; i < 5; i++) assert.equal((await c.api('session', { password: 'wrong' })).status, 401);
@@ -260,7 +325,10 @@ test('admin publishes full 1004-song catalog, creates singer, resets password, r
   const path = 'admin/singers/' + newSinger.id + '/';
   const c = await client(newSinger);
   await c.login();
-  assert.equal((await c.api('me/profile')).data.profile.name, '测试新歌手');
+  const created = (await c.api('me/profile')).data;
+  assert.equal(created.profile.name, '测试新歌手');
+  assert.equal(created.slug, newSinger.id);
+  assert.equal(created.volume, 3);
   const reset = (await a(path + 'reset', {})).data;
   assert.equal((await c.api('me/profile')).status, 401);
   const d = await client({ ...newSinger, ...reset });

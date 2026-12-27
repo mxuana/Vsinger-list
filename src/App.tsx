@@ -4,6 +4,7 @@ import {
   Search,
   Shuffle,
   ImageDown,
+  QrCode,
   Sparkles,
   X,
   Link2,
@@ -15,6 +16,8 @@ import { DaylightVinylHero } from './components/DaylightVinylHero';
 import { getStyleDotColor, SongRow } from './components/SongRow';
 import { ALL_BADGE_TYPES, BILI_BADGE_META } from './components/BiliBadge';
 import { PosterExporterModal } from './components/PosterExporterModal';
+import { QrShareModal } from './components/QrShareModal';
+import { singerSlug } from '../shared/singerUrl';
 
 type ViewMode = 'length' | 'style';
 type FilterMode = BiliBadgeType | 'free' | 'new' | null;
@@ -27,11 +30,6 @@ const SINGER_ALIASES: Record<string, string> = {
   koi: 'koi',
   linsang: 'koi',
   linsangkoi: 'koi',
-};
-
-const SINGER_CANONICAL_SLUG: Record<string, string> = {
-  moxy: 'moxy',
-  koi: 'linsang',
 };
 
 function resolveAlias(raw: string | null | undefined, validIds: string[]): string | null {
@@ -109,7 +107,7 @@ function SingerDirectory({
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {singers.map((item) => {
-            const slug = SINGER_CANONICAL_SLUG[item.id] || item.id;
+            const slug = singerSlug(item.id);
             return (
               <motion.a
                 key={item.id}
@@ -191,6 +189,7 @@ export function App() {
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [posterOpen, setPosterOpen] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
 
   const singer = useMemo(
     () => (routeState.singerId ? singers.find((s) => s.id === routeState.singerId) || null : null),
@@ -226,7 +225,7 @@ export function App() {
         window.history.replaceState(null, '', '/');
       }
     } else if (window.location.search || window.location.hash) {
-      const slug = SINGER_CANONICAL_SLUG[singer.id] || singer.id;
+      const slug = singerSlug(singer.id);
       window.history.replaceState(null, '', `/${slug}`);
     }
   }, [singer, routeState.lockedByHost, validIds, ready]);
@@ -280,7 +279,7 @@ export function App() {
     if (routeState.lockedByHost) {
       url.pathname = '/';
     } else {
-      const slug = SINGER_CANONICAL_SLUG[singer.id] || singer.id;
+      const slug = singerSlug(singer.id);
       url.pathname = `/${slug}`;
     }
     await copyText(url.toString());
@@ -365,7 +364,7 @@ export function App() {
       <SingerDirectory
         singers={singers}
         onOpenSinger={(target) => {
-          const slug = SINGER_CANONICAL_SLUG[target.id] || target.id;
+          const slug = singerSlug(target.id);
           window.history.pushState(null, '', `/${slug}`);
           setActiveFilter(null);
           setSearchQuery('');
@@ -484,15 +483,15 @@ export function App() {
             })}
           </div>
 
-          <div className="flex flex-wrap items-center gap-3.5 sm:gap-5">
-            <label className="relative flex items-center rounded-full bg-black/[0.035] px-3 py-1 transition-colors focus-within:bg-white focus-within:ring-1 focus-within:ring-[var(--accent)]/40">
+          <div className="flex w-full items-center gap-2 sm:w-auto sm:gap-5">
+            <label className="relative flex min-w-0 flex-1 items-center rounded-full bg-black/[0.035] px-2 py-1 transition-colors focus-within:bg-white focus-within:ring-1 focus-within:ring-[var(--accent)]/40 sm:px-3">
               <Search className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="搜歌名 / 歌手 / 风格"
-                className="w-28 bg-transparent pl-2 text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:outline-none sm:w-40"
+                className="min-w-0 w-full bg-transparent pl-2 text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:outline-none sm:w-40"
               />
               {searchQuery && (
                 <button
@@ -526,6 +525,18 @@ export function App() {
             >
               <ImageDown className="h-3.5 w-3.5" />
               <span>提取长图</span>
+            </motion.button>
+            <motion.button
+              type="button"
+              aria-haspopup="dialog"
+              whileHover={{ scale: 1.04 }}
+              whileTap={{ scale: 0.94 }}
+              onClick={() => setQrOpen(true)}
+              className="inline-flex cursor-pointer items-center gap-1.5 text-[13px] font-medium transition-opacity hover:opacity-75"
+              style={{ color: singer.theme.accent }}
+            >
+              <QrCode className="h-3.5 w-3.5" />
+              <span>专属二维码</span>
             </motion.button>
           </div>
         </div>
@@ -708,6 +719,7 @@ export function App() {
       </footer>
 
       {/* ================= POSTER EXPORTER MODAL ================= */}
+      {qrOpen && <QrShareModal singer={singer} volume={singers.indexOf(singer) + 1} onClose={() => setQrOpen(false)} />}
       <PosterExporterModal
         open={posterOpen}
         singer={singer}

@@ -4,12 +4,14 @@ import studio from './generated/studioBundle';
 import { context, json, privateHeaders, type Context, type Session } from './auth';
 import { blank, check, HttpError, normalize } from './profile';
 import { digest, hashPassword, randomKey } from './security';
+import { proxyAvatar } from './avatar';
 
 interface Env {
   DB?: D1Database;
   ASSETS: { fetch(request: Request): Promise<Response> };
 }
 interface Body {
+  avatar: string;
   password: string;
   oldPassword: string;
   name: string;
@@ -108,10 +110,12 @@ async function edit(c: Context, user: Session, id: string, action: string, write
             id,
             Number(historical[1])
           )
-        : sql('SELECT profile,version FROM singers WHERE id=?', id)
-    ).first<{ profile: string; version: number }>();
+        : sql(`SELECT profile,version,slug,
+            (SELECT count(*) FROM singers s WHERE s.rowid <= singers.rowid) AS volume
+            FROM singers WHERE id=?`, id)
+    ).first<{ profile: string; version: number; slug?: string; volume?: number }>();
     check(row, '未找到这个版本', 404);
-    return json({ profile: JSON.parse(row.profile), version: row.version });
+    return json({ ...row, profile: JSON.parse(row.profile) });
   }
   check(write && (action === 'profile' || action === 'restore'), '请求不存在', 404);
   check(Number.isSafeInteger(body.expectedVersion) && body.expectedVersion > 0, '缺少当前版本');
@@ -154,7 +158,7 @@ async function api(request: Request, c: Context, path: string) {
     if (signIn) c.checkLoginOrigin();
     else c.csrf(user?.csrf);
     check(request.headers.get('Content-Type')?.split(';')[0] === 'application/json');
-    const limit = signIn ? 4096 : 1800000;
+    const limit = signIn || path === '/api/avatar-preview' ? 4096 : 1800000;
     check(Number(request.headers.get('Content-Length')) <= limit, '请求过大', 413);
     const reader = request.body?.getReader();
     check(reader);
@@ -189,6 +193,7 @@ async function api(request: Request, c: Context, path: string) {
     return json({ info });
   }
   check(user, '登录已过期，请重新打开入口', 401);
+  if (write && path === '/api/avatar-preview') return proxyAvatar(body.avatar, true);
   if (write && path === '/api/logout') {
     await c.sql('DELETE FROM sessions WHERE digest=?', user.digest).run();
     return json({ ok: true }, 200, c.cookie('session', '', 0));
@@ -211,6 +216,14 @@ export default {
     const path = new URL(request.url).pathname;
     if (path.startsWith('/api/')) {
       try {
+        const avatar = /^\/api\/avatar\/([\w-]+)$/.exec(path);
+        if (request.method === 'GET' && avatar) {
+          // Bundled avatars are local assets and never need a proxy.
+          const src = await env.DB?.prepare("SELECT json_extract(profile,'$.avatar') AS src FROM singers WHERE id=?")
+            .bind(avatar[1]).first<string>('src');
+          check(src && !src.startsWith('/'), '没有外部头像', 404);
+          return await proxyAvatar(src, false);
+        }
         if (request.method === 'GET' && (path === '/api/catalog' || path === '/api/version')) {
           return await catalog(env.DB, path === '/api/catalog');
         }

@@ -8,6 +8,7 @@ import {
   History,
   LogOut,
   MoreHorizontal,
+  QrCode,
   Radio,
   RotateCcw,
   Save,
@@ -16,6 +17,8 @@ import {
 import type { SingerProfile, SingerTheme } from '../src/types';
 import { PRESET_THEMES } from '../shared/themes';
 import { Modal, Songs } from './Songs';
+import { QrShareModal } from '../src/components/QrShareModal';
+import { songbookUrl } from '../shared/singerUrl';
 import './style.css';
 
 type Singer = { id: string; name: string; slug: string };
@@ -25,7 +28,7 @@ type Identity = {
   csrf?: string;
   info?: { name: string; avatar?: string; accent?: string };
 };
-type RecordData = { profile: SingerProfile; version: number };
+type RecordData = { profile: SingerProfile; version: number; slug?: string; volume?: number };
 type EventRow = {
   actor: string;
   action: string;
@@ -41,6 +44,15 @@ const challenge = document.querySelector<HTMLMetaElement>('meta[name=challenge]'
 const pages = ['歌单', '歌手资料', '历史快照', '修改密码', '总管理员'];
 const date = (stamp: number) => new Date(stamp * 1000).toLocaleString('zh-CN', { hour12: false });
 let csrf = challenge;
+
+function requestAvatar(avatar: string, signal: AbortSignal) {
+  return fetch('/api/avatar-preview', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+    body: JSON.stringify({ avatar }),
+    signal,
+  });
+}
 
 async function api<T>(path: string, body?: object): Promise<T> {
   const response = await fetch('/api/' + path, {
@@ -208,6 +220,7 @@ function App() {
   const [secrets, show] = useState<Credentials>();
   const [copiedSecret, setCopiedSecret] = useState('');
   const [moreOpen, setMoreOpen] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
   const [dockHeight, setDockHeight] = useState(0);
 
   const busyRef = useRef(false);
@@ -295,14 +308,14 @@ function App() {
   function update(value: SingerProfile, summary?: string, undoable = false) {
     if (undoable && record) undoRef.current = record.profile;
     else undoRef.current = null;
-    setRecord({ version: record!.version, profile: value });
+    setRecord({ ...record!, profile: value });
     setDirty(true);
     if (summary) notify(summary, 'ok', undoable);
   }
 
   function handleUndo() {
     if (busyRef.current || !undoRef.current || !record) return;
-    setRecord({ version: record.version, profile: undoRef.current });
+    setRecord({ ...record, profile: undoRef.current });
     undoRef.current = null;
     notify('已撤销上一次草稿修改');
   }
@@ -319,7 +332,7 @@ function App() {
           expectedVersion: record!.version,
           ...(version ? { version } : { profile }),
         });
-        setRecord(next);
+        setRecord({ ...record, ...next });
         setDirty(false);
         undoRef.current = null;
         setPreview(undefined);
@@ -475,6 +488,10 @@ function App() {
                   </select>
                 )}
 
+                <button type="button" className="btn" aria-haspopup="dialog" onClick={() => setQrOpen(true)}>
+                  <QrCode />
+                  专属二维码
+                </button>
                 <button
                   type="button"
                   className="btn primary"
@@ -726,6 +743,15 @@ function App() {
         </div>
       )}
 
+      {qrOpen && profile && (
+        <QrShareModal
+          singer={profile}
+          url={songbookUrl(profile.id, record.slug)}
+          volume={record.volume}
+          requestAvatar={requestAvatar}
+          onClose={() => setQrOpen(false)}
+        />
+      )}
       {preview && (
         <Modal
           title={'v' + preview.version + ' · ' + preview.profile.name}
