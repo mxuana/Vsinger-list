@@ -1386,141 +1386,63 @@ dialog::backdrop {
   opacity: 0.68;
 }
 
-/* ================= MOTION & MICRO-INTERACTIONS ================= */
-@keyframes studioDialogIn {
-  from {
-    opacity: 0;
-    transform: translateY(14px) scale(0.965);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
+/* ================= CLEAN TWO-WAY MOTION (ZERO FIXED-POSITION BREAKAGE) ================= */
+dialog {
+  opacity: 0;
+  transform: translateY(8px) scale(0.975);
+  transition:
+    opacity 180ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 180ms cubic-bezier(0.23, 1, 0.32, 1),
+    display 180ms allow-discrete,
+    overlay 180ms allow-discrete;
 }
-
-@keyframes studioBackdropIn {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes studioPageIn {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes studioDockIn {
-  from {
-    opacity: 0;
-    transform: translate(-50%, 16px) scale(0.97);
-  }
-  to {
-    opacity: 1;
-    transform: translate(-50%, 0) scale(1);
-  }
-}
-
-@keyframes studioPopIn {
-  from {
-    opacity: 0;
-    transform: translateY(-6px) scale(0.95);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes studioToastIn {
-  from {
-    opacity: 0;
-    transform: translate(-50%, 14px) scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: translate(-50%, 0) scale(1);
-  }
-}
-
-@keyframes studioVinylSpin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 dialog[open] {
-  animation: studioDialogIn 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  opacity: 1;
+  transform: none;
+  transition-duration: 220ms;
+}
+dialog::backdrop {
+  background: rgb(25 31 43 / 34%);
+  backdrop-filter: none;
+  opacity: 0;
+  transition:
+    opacity 180ms ease,
+    display 180ms allow-discrete,
+    overlay 180ms allow-discrete;
 }
 dialog[open]::backdrop {
-  animation: studioBackdropIn 200ms ease-out both;
+  opacity: 1;
 }
-.pagePane {
-  animation: studioPageIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+@starting-style {
+  dialog[open] {
+    opacity: 0;
+    transform: translateY(8px) scale(0.975);
+  }
+  dialog[open]::backdrop {
+    opacity: 0;
+  }
 }
-.login {
-  animation: studioDialogIn 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.login .vinyl {
-  animation: studioVinylSpin 36s linear infinite;
-}
-.batchDock {
-  animation: studioDockIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.popMenu {
-  transform-origin: top right;
-  animation: studioPopIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.popMenu.up {
-  transform-origin: bottom right;
-}
+
+.stickyNav,
+.batchDock,
 .notice {
-  animation: studioToastIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  backdrop-filter: none;
 }
-.draftBanner {
-  animation: studioPageIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
+
 .track {
-  transition: background-color 0.16s, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.16s;
-}
-.track:hover {
-  transform: translateX(2px);
-}
-.track:active {
-  transform: scale(0.988);
+  transition: background-color 140ms ease;
 }
 .filterChip {
-  transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s, opacity 0.16s, box-shadow 0.16s;
-}
-.filterChip:hover {
-  transform: translateY(-1px);
+  transition: background-color 140ms ease, opacity 140ms ease, box-shadow 140ms ease;
 }
 .filterChip:active {
-  transform: scale(0.95);
+  transform: scale(0.97);
 }
 
 @media (prefers-reduced-motion: reduce) {
   *,
-  dialog[open],
-  dialog[open]::backdrop,
-  .pagePane,
-  .login,
-  .login .vinyl,
-  .batchDock,
-  .popMenu,
-  .notice,
-  .draftBanner {
+  dialog,
+  dialog::backdrop {
     animation: none !important;
     transition: none !important;
   }

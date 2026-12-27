@@ -85,7 +85,6 @@ export function ObsWidget({
   const card = (
     <aside
       aria-label={`${singer.name} OBS 透明水彩挂件`}
-      className={standalone ? 'obs-float subtle-enter' : 'subtle-enter'}
       style={{
         width: isCompact ? 248 : 496,
         maxWidth: '100%',
@@ -94,8 +93,6 @@ export function ObsWidget({
         background: cardBackground,
         border: `1px solid ${singer.theme.noticeBorder}`,
         boxShadow: '0 14px 36px rgba(24, 30, 44, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.85)',
-        backdropFilter: 'blur(14px)',
-        WebkitBackdropFilter: 'blur(14px)',
         color: '#232834',
         display: 'flex',
         flexDirection: isCompact ? 'column' : 'row',

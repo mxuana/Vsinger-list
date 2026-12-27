@@ -19,7 +19,7 @@ export function DossierCard({ singer, dossier }: { singer: SingerProfile; dossie
       <button
         type="button"
         aria-haspopup="dialog"
-        className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border bg-white/80 px-3.5 py-1.5 text-xs font-medium transition-all duration-200 hover:-translate-y-0.5 hover:bg-white hover:shadow-xs active:scale-95"
+        className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border bg-white/85 px-3.5 py-1.5 text-xs font-medium transition-colors duration-150 hover:bg-white active:scale-[0.97]"
         style={{ color: accent, borderColor: noticeBorder }}
         onClick={() => {
           setCopyStatus('');
@@ -32,7 +32,7 @@ export function DossierCard({ singer, dossier }: { singer: SingerProfile; dossie
       <dialog
         ref={ref}
         aria-labelledby="dossier-title"
-        className="dossier m-auto max-h-[90dvh] w-[min(640px,94vw)] max-w-none overscroll-contain rounded-3xl text-[var(--text-primary)] shadow-2xl backdrop:bg-slate-950/35 backdrop:backdrop-blur-sm"
+        className="dossier m-auto max-h-[90dvh] w-[min(640px,94vw)] max-w-none overscroll-contain rounded-3xl text-[var(--text-primary)] shadow-2xl"
         style={{ background: bgPage }}
         onClick={(e) => { if (e.target === ref.current) ref.current.close(); }}
       >
@@ -42,7 +42,7 @@ export function DossierCard({ singer, dossier }: { singer: SingerProfile; dossie
           <div aria-hidden="true" className="absolute -top-44 -right-16 -z-10 size-80 rounded-full opacity-[.09]"
             style={{ background: 'repeating-radial-gradient(circle, ' + accent + ' 0 1px, transparent 1px 6px)' }} />
           <button type="button" aria-label="关闭档案" onClick={() => ref.current?.close()}
-            className="absolute top-4 right-4 grid size-9 cursor-pointer place-items-center rounded-full border border-black/5 bg-white/80 transition-all duration-200 hover:rotate-90 hover:bg-white active:scale-90">
+            className="absolute top-4 right-4 grid size-9 cursor-pointer place-items-center rounded-full border border-black/5 bg-white/85 transition-colors duration-150 hover:bg-white active:scale-95">
             <X size={16} />
           </button>
           <div className="flex items-center gap-4 pr-10">
@@ -73,7 +73,7 @@ export function DossierCard({ singer, dossier }: { singer: SingerProfile; dossie
             <section aria-label="社群与音乐" className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
               {fanGroup && (
                 <button type="button" aria-label={'复制粉丝群号 ' + fanGroup}
-                  className="inline-flex max-w-full cursor-pointer items-center gap-2 rounded-2xl px-3 py-2 transition-transform duration-150 hover:-translate-y-0.5 active:scale-95" style={tint}
+                  className="inline-flex max-w-full cursor-pointer items-center gap-2 rounded-2xl px-3 py-2 transition-transform duration-150 active:scale-[0.97]" style={tint}
                   onClick={async () => setCopyStatus(await copyToClipboard(fanGroup, ref.current) ? '已复制' : '请手动复制')}>
                   粉丝群 <strong className="font-mono-num select-text">{fanGroup}</strong>
                   {copyStatus === '已复制' ? <Check size={14} className="check-pop" /> : <Copy size={14} />}
@@ -88,7 +88,7 @@ export function DossierCard({ singer, dossier }: { singer: SingerProfile; dossie
               <h3 className={heading}>本月舰礼</h3>
               <dl className="mt-3 grid gap-3 sm:grid-cols-2">
                 {guardPerks.map(({ tier, items }, i) => (
-                  <div key={i} className="rounded-2xl border border-white bg-white/65 px-4 py-3 transition-all duration-200 hover:-translate-y-0.5 hover:bg-white/85 hover:shadow-xs">
+                  <div key={i} className="rounded-2xl border border-white bg-white/65 px-4 py-3">
                     <dt className="font-semibold tracking-wide" style={{ color: accent }}>{tier}</dt>
                     <dd className="mt-1 text-balance leading-6 whitespace-pre-wrap">{items}</dd>
                   </div>
@@ -106,7 +106,7 @@ export function DossierCard({ singer, dossier }: { singer: SingerProfile; dossie
                     const match = /^([1-6])\s*点$/.exec(label);
                     const Die = match && dice[Number(match[1]) - 1];
                     return (
-                      <div key={i} className="rounded-xl px-3 py-2.5 transition-transform duration-200 hover:-translate-y-0.5" style={{ background: accentSoft }}>
+                      <div key={i} className="rounded-xl px-3 py-2.5" style={{ background: accentSoft }}>
                         <dt className="flex items-center gap-1.5 text-xs font-medium" style={{ color: accent }}>
                           {Die && <Die size={16} aria-hidden="true" />}{label}
                         </dt>

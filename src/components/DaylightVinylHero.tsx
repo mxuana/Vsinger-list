@@ -44,24 +44,22 @@ const KineticTitle: React.FC<{ text: string; singerId: string }> = ({ text, sing
             key={`${singerId}-${i}-${ch}`}
             className="inline-block"
             variants={{
-              hidden: { opacity: 0, y: 16, filter: 'blur(5px)' },
+              hidden: { opacity: 0, y: 12 },
               visible: {
                 opacity: 1,
                 y: 0,
-                filter: 'blur(0px)',
                 transition: {
-                  duration: 0.46,
-                  delay: i * 0.03,
+                  duration: 0.36,
+                  delay: i * 0.022,
                   ease: [0.22, 1, 0.36, 1],
                 },
               },
               exit: {
                 opacity: 0,
-                y: -12,
-                filter: 'blur(4px)',
+                y: -8,
                 transition: {
-                  duration: 0.2,
-                  delay: i * 0.014,
+                  duration: 0.16,
+                  delay: i * 0.01,
                   ease: [0.4, 0, 1, 1],
                 },
               },
@@ -107,12 +105,15 @@ const SunlitCausticCanvas: React.FC<{ colors: [string, string, string] }> = ({ c
     ];
 
     const start = performance.now();
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
+    let inView = true;
+    let lastFrame = 0;
 
-    const draw = (now: number) => {
+    const paint = (now: number) => {
       const t = (now - start) / 1000;
       for (let i = 0; i < 3; i++) {
         for (let c = 0; c < 3; c++) {
-          currentRef.current[i][c] = lerp(currentRef.current[i][c], targetRef.current[i][c], 0.04);
+          currentRef.current[i][c] = lerp(currentRef.current[i][c], targetRef.current[i][c], 0.06);
         }
       }
 
@@ -134,12 +135,49 @@ const SunlitCausticCanvas: React.FC<{ colors: [string, string, string] }> = ({ c
         ctx.arc(cx, cy, rad, 0, Math.PI * 2);
         ctx.fill();
       }
-
-      rafId = requestAnimationFrame(draw);
     };
 
-    rafId = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(rafId);
+    const draw = (now: number) => {
+      rafId = 0;
+      if (!inView || document.visibilityState !== 'visible') return;
+      if (now - lastFrame >= 42) {
+        lastFrame = now;
+        paint(now);
+      }
+      if (!reduceMotion) rafId = requestAnimationFrame(draw);
+    };
+
+    const resume = () => {
+      if (reduceMotion) {
+        paint(performance.now());
+        return;
+      }
+      if (inView && document.visibilityState === 'visible' && !rafId) {
+        rafId = requestAnimationFrame(draw);
+      }
+    };
+
+    paint(start);
+    const observer =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(([entry]) => {
+            inView = entry?.isIntersecting ?? true;
+            if (inView) resume();
+            else if (rafId) {
+              cancelAnimationFrame(rafId);
+              rafId = 0;
+            }
+          })
+        : null;
+    observer?.observe(canvas);
+    document.addEventListener('visibilitychange', resume);
+    resume();
+
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      observer?.disconnect();
+      document.removeEventListener('visibilitychange', resume);
+    };
   }, []);
 
   return (
@@ -196,8 +234,10 @@ const OvercastRainCanvas: React.FC = () => {
     // Subtle raindrop ripples on glass
     const ripples: Array<{ x: number; y: number; r: number; maxR: number; alpha: number }> = [];
     let lastRippleTime = 0;
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
+    let inView = true;
 
-    const draw = (now: number) => {
+    const paint = (now: number) => {
       ctx.clearRect(0, 0, width, height);
 
       // Soft overcast cloud gradient wash
@@ -208,18 +248,19 @@ const OvercastRainCanvas: React.FC = () => {
       ctx.fillStyle = cloudGrad;
       ctx.fillRect(0, 0, width, height);
 
-      // Falling diagonal rain streaks (~12° wind angle) — zero per-frame gradient allocation for 60fps
+      // Falling diagonal rain streaks (~12° wind angle) — zero per-frame gradient allocation
       ctx.lineCap = 'round';
       for (const d of drops) {
-        d.y += d.speed;
-        d.x -= d.speed * 0.2;
-
-        if (d.y - d.len > height) {
-          d.y = -d.len - Math.random() * 40;
-          d.x = Math.random() * (width + 120);
-        }
-        if (d.x < -40) {
-          d.x = width + 40;
+        if (!reduceMotion) {
+          d.y += d.speed;
+          d.x -= d.speed * 0.2;
+          if (d.y - d.len > height) {
+            d.y = -d.len - Math.random() * 40;
+            d.x = Math.random() * (width + 120);
+          }
+          if (d.x < -40) {
+            d.x = width + 40;
+          }
         }
 
         ctx.strokeStyle = `rgba(90, 126, 174, ${d.opacity.toFixed(2)})`;
@@ -230,8 +271,7 @@ const OvercastRainCanvas: React.FC = () => {
         ctx.stroke();
       }
 
-      // Spawn gentle raindrop ripples on glass every ~950ms
-      if (now - lastRippleTime > 950 && ripples.length < 7) {
+      if (!reduceMotion && now - lastRippleTime > 950 && ripples.length < 7) {
         lastRippleTime = now;
         ripples.push({
           x: Math.random() * width,
@@ -256,13 +296,45 @@ const OvercastRainCanvas: React.FC = () => {
         ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
         ctx.stroke();
       }
-
-      rafId = requestAnimationFrame(draw);
     };
 
-    rafId = requestAnimationFrame(draw);
+    const draw = (now: number) => {
+      rafId = 0;
+      if (!inView || document.visibilityState !== 'visible') return;
+      paint(now);
+      if (!reduceMotion) rafId = requestAnimationFrame(draw);
+    };
+
+    const resume = () => {
+      if (reduceMotion) {
+        paint(performance.now());
+        return;
+      }
+      if (inView && document.visibilityState === 'visible' && !rafId) {
+        rafId = requestAnimationFrame(draw);
+      }
+    };
+
+    paint(performance.now());
+    const observer =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(([entry]) => {
+            inView = entry?.isIntersecting ?? true;
+            if (inView) resume();
+            else if (rafId) {
+              cancelAnimationFrame(rafId);
+              rafId = 0;
+            }
+          })
+        : null;
+    observer?.observe(canvas);
+    document.addEventListener('visibilitychange', resume);
+    resume();
+
     return () => {
-      cancelAnimationFrame(rafId);
+      if (rafId) cancelAnimationFrame(rafId);
+      observer?.disconnect();
+      document.removeEventListener('visibilitychange', resume);
       window.removeEventListener('resize', resize);
     };
   }, []);

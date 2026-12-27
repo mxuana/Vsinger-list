@@ -82,17 +82,18 @@ export function WishModal({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
             onClick={onClose}
-            className="absolute inset-0 bg-[#1F2430]/35 backdrop-blur-sm"
+            className="absolute inset-0 bg-[#191F2B]/38"
           />
           <motion.div
             role="dialog"
             aria-modal="true"
             aria-label="想听许愿笺"
-            initial={{ opacity: 0, y: 18, scale: 0.97 }}
+            initial={{ opacity: 0, y: 10, scale: 0.975 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 12, scale: 0.97 }}
-            transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+            exit={{ opacity: 0, y: 8, scale: 0.975 }}
+            transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
             className="relative z-10 w-full max-w-[440px] overflow-hidden rounded-3xl p-6 shadow-2xl ring-1 ring-black/10"
             style={{ background: singer.theme.bgPage }}
           >

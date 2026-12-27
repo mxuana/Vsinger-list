@@ -16,16 +16,30 @@ type Props = {
 export function QrShareModal({ singer, onClose, requestAvatar, url = songbookUrl(singer.id), volume }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const preview = useRef<HTMLDivElement>(null);
+  const closingRef = useRef<number | undefined>(undefined);
   const [design, setDesign] = useState<Awaited<ReturnType<typeof createQrArt>>>();
   const [card, setCard] = useState(false);
   const [png, setPng] = useState('');
   const [error, setError] = useState(false);
   const [copy, setCopy] = useState<'idle' | 'done' | 'manual'>('idle');
 
+  function requestClose() {
+    if (closingRef.current) return;
+    const el = dialog.current;
+    if (el?.open) el.close();
+    closingRef.current = window.setTimeout(() => {
+      closingRef.current = undefined;
+      onClose();
+    }, 190);
+  }
+
   useEffect(() => {
     const el = dialog.current!;
     el.showModal();
-    return () => el.close();
+    return () => {
+      window.clearTimeout(closingRef.current);
+      if (el.open) el.close();
+    };
   }, []);
 
   useEffect(() => {
@@ -42,10 +56,12 @@ export function QrShareModal({ singer, onClose, requestAvatar, url = songbookUrl
   }, [singer, url, requestAvatar, volume]);
 
   useEffect(() => {
-    setPng('');
     const host = preview.current!;
-    host.replaceChildren();
-    if (!design) return;
+    if (!design) {
+      setPng('');
+      host.replaceChildren();
+      return;
+    }
     let disposed = false, href = '';
     async function draw() {
       if (card) {
@@ -57,11 +73,11 @@ export function QrShareModal({ singer, onClose, requestAvatar, url = songbookUrl
       }
       if (disposed) return;
       const canvas = card ? design!.card() : design!.art;
-      host.replaceChildren(canvas);
       canvas.toBlob(blob => {
         if (disposed) return;
         if (!blob) return setError(true);
         href = URL.createObjectURL(blob);
+        host.replaceChildren(canvas);
         setPng(href);
       }, 'image/png');
     }
@@ -82,15 +98,16 @@ export function QrShareModal({ singer, onClose, requestAvatar, url = songbookUrl
   }
 
   return (
-    <dialog className="qr-share" ref={dialog} aria-labelledby="qr-heading" onCancel={onClose}
-      onClick={event => { if (event.target === dialog.current) onClose(); }}>
+    <dialog className="qr-share" ref={dialog} aria-labelledby="qr-heading"
+      onCancel={(event) => { event.preventDefault(); requestClose(); }}
+      onClick={event => { if (event.target === dialog.current) requestClose(); }}>
       <div style={{ background: singer.theme.noticeGradient }}>
         <header>
           <div>
             <small>DAYLIGHT SOUND FIELD</small>
             <h2 id="qr-heading">{singer.name || '未命名'} · 专属二维码</h2>
           </div>
-          <button aria-label="关闭二维码" onClick={onClose}><X /></button>
+          <button aria-label="关闭二维码" onClick={requestClose}><X /></button>
         </header>
         <div className="qr-formats" role="group" aria-label="选择图片样式">
           <button aria-pressed={!card} onClick={() => setCard(false)}>OBS 头像二维码（1:1）</button>
