@@ -1,0 +1,10 @@
+.gcloudignore
+.git
+.gitignore
+.agents
+*.tsbuildinfo
+.env
+.env.*
+*.log
+.DS_Store
+Thumbs.db
