@@ -79,6 +79,7 @@ const viewer = async (url: string) => {
 
 before(async () => {
   await query(readFileSync('migrations/0001_init.sql', 'utf8'));
+  await query(readFileSync('migrations/0002_retention.sql', 'utf8'));
   const seed = catalogSQL();
   assert.ok(seed.split('\n').every((line) => Buffer.byteLength(line) < 100000));
   await query(seed);

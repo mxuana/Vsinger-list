@@ -40,7 +40,7 @@ export async function loginUI(mf: any, credential: { url: string; password: stri
     document.querySelector('input')!.value = credential.password;
     document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     await until(() => document.querySelector('.track'), 'song list');
-    assert.equal(document.querySelectorAll('.track').length, 50);
+    assert.equal(document.querySelectorAll('.track').length, 100);
     assert.equal(Boolean(document.querySelector('[aria-label=切换主播]')), admin);
     if (admin) {
       const select = document.querySelector('[aria-label=切换主播]')!;
