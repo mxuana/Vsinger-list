@@ -15,5 +15,11 @@
       "database_name": "vsinger-catalog",
       "database_id": "7cfb6bb2-3a2e-44b7-9379-1a6d68e7e7b2"
     }
+  ],
+  "routes": [
+    { "pattern": "moxy.vsinglist.top", "custom_domain": true },
+    { "pattern": "linsang.vsinglist.top", "custom_domain": true },
+    { "pattern": "linsuyue.vsinglist.top", "custom_domain": true },
+    { "pattern": "tangyu.vsinglist.top", "custom_domain": true }
   ]
 }
