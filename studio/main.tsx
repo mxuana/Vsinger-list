@@ -150,6 +150,7 @@ function summarizeChanges(before: SingerProfile, after: SingerProfile): ChangeSu
     before.subtitle !== after.subtitle ||
     before.bio !== after.bio ||
     before.spaceUrl !== after.spaceUrl ||
+    before.uid !== after.uid ||
     before.avatar !== after.avatar ||
     before.copyPrefix !== after.copyPrefix
   ) {
@@ -169,6 +170,9 @@ function summarizeChanges(before: SingerProfile, after: SingerProfile): ChangeSu
     (before.wishNote ?? '') !== (after.wishNote ?? '')
   ) {
     metaChanges.push('想听许愿池设置');
+  }
+  if (Boolean(before.hideGiftIconsByDefault) !== Boolean(after.hideGiftIconsByDefault)) {
+    metaChanges.push('主页礼物显示设置');
   }
 
   return { added, removed, modified, priceChanged, featuredChanged, metaChanges };
@@ -248,7 +252,7 @@ function Details({ profile, update }: { profile: SingerProfile; update: (value: 
   const field = (
     key: keyof Pick<
       SingerProfile,
-      'name' | 'subtitle' | 'bio' | 'radioLabel' | 'announcement' | 'spaceUrl' | 'avatar' | 'copyPrefix'
+      'name' | 'subtitle' | 'bio' | 'radioLabel' | 'announcement' | 'spaceUrl' | 'uid' | 'avatar' | 'copyPrefix'
     >,
     label: string,
     maxLength: number,
@@ -276,7 +280,8 @@ function Details({ profile, update }: { profile: SingerProfile; update: (value: 
         <div className="formGrid">
           {field('name', '歌手名称', 60)}
           {field('subtitle', '副标题', 200)}
-          {field('spaceUrl', 'B 站主页链接', 1000)}
+          {field('uid', '平台账号（抖音号 / B站 UID）', 40)}
+          {field('spaceUrl', '主页链接（B站 / 抖音等，留空显示复制账号）', 1000)}
           {field('avatar', '头像地址（/avatars/ 或 HTTPS）', 1000)}
           {field('copyPrefix', '点歌前缀（保留尾部空格）', 100)}
         </div>
@@ -331,6 +336,33 @@ function Details({ profile, update }: { profile: SingerProfile; update: (value: 
             />
           </label>
         )}
+      </section>
+
+      <section className="sheet">
+        <h2>主页礼物图标显示</h2>
+        <div className="wishToggleRow">
+          <div>
+            <strong>
+              {profile.hideGiftIconsByDefault ? '默认精简隐藏通用礼物图标' : '默认完整展示所有礼物图标'}
+            </strong>
+            <small>
+              开启后，观众首次打开歌单将自动隐藏通用礼物图标（SC 等特殊档位仍以简洁文字保留），观众也可随时在主页一键切换显示。
+            </small>
+          </div>
+          <button
+            type="button"
+            className={'btn sm' + (profile.hideGiftIconsByDefault ? ' primary' : '')}
+            aria-pressed={Boolean(profile.hideGiftIconsByDefault)}
+            onClick={() =>
+              update({
+                ...profile,
+                hideGiftIconsByDefault: !profile.hideGiftIconsByDefault || undefined,
+              })
+            }
+          >
+            {profile.hideGiftIconsByDefault ? '已默认隐藏 · 点击恢复展示' : '完整展示 · 点击默认隐藏'}
+          </button>
+        </div>
       </section>
 
       <section className="sheet">

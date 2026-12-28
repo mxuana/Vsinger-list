@@ -45,6 +45,7 @@ export const PROFILES = {
     radioLabel: '灵镜来信',
     announcement: '普通点歌凭心动盲盒 1 个或人气票 150 张，首次亮牌送一首，舰长不限免费点唱。提督免 30 SC，总督免全部 SC。',
     copyPrefix: '点歌 ',
+    hideGiftIconsByDefault: true,
     theme: PRESET_THEMES[4].theme,
     dossier: {
       fanGroup: '1091135509',
@@ -71,12 +72,37 @@ export const PROFILES = {
       ],
     },
   },
+  tangyu: {
+    id: 'tangyu',
+    name: 'Ym.土豆',
+    englishTag: 'VOL. 04 · SAKURA MIST',
+    avatar: '/avatars/tangyu.jpg',
+    avatarFallbackText: '土',
+    bio: '只要勇敢向前，前面的路一定是繁花盛开',
+    subtitle: '抖音 @月满🌙点唱厅 · 接档 8:00–22:00',
+    uid: '81424109071',
+    spaceUrl: '',
+    radioLabel: '土豆的点唱电台',
+    announcement: '现驻抖音 @月满🌙点唱厅 · 接档时间：不出意外 8:00–22:00 · 点击任意歌名即可复制点歌指令，去直播间直接粘贴！',
+    copyPrefix: '点歌 ',
+    theme: PRESET_THEMES[2].theme,
+    dossier: {
+      profileFacts: [
+        { label: '平台', value: '抖音' },
+        { label: '抖音号', value: '81424109071' },
+        { label: '所属厅', value: '月满🌙点唱厅' },
+        { label: '接档时间', value: '不出意外 8:00–22:00' },
+      ],
+      lore: '只要勇敢向前，前面的路一定是繁花盛开。\n现驻抖音 @月满🌙点唱厅 唱歌接档，期待你在直播间一起听歌唠嗑～',
+    },
+  },
 } satisfies Record<string, Omit<SingerProfile, 'songs'>>;
 
 export const DIRECTORY = [
   { ...PROFILES.moxy, songCount: 192 },
   { ...PROFILES.koi, songCount: 1004 },
   { ...PROFILES.linsuyue, songCount: 444 },
+  { ...PROFILES.tangyu, songCount: 306 },
 ];
 
 export async function loadFallback(slug: string): Promise<SingerProfile | null> {
@@ -87,6 +113,8 @@ export async function loadFallback(slug: string): Promise<SingerProfile | null> 
       return { ...PROFILES.koi, songs: (await import('./koiSongs')).KOI_SONGS };
     case 'linsuyue':
       return { ...PROFILES.linsuyue, songs: (await import('./linsuyueSongs')).LINSUYUE_SONGS };
+    case 'tangyu':
+      return { ...PROFILES.tangyu, songs: (await import('./tangyuSongs')).TANGYU_SONGS };
     default:
       return null;
   }

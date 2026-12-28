@@ -65,15 +65,20 @@ body {
   transition: opacity 150ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .song-row:hover::before {
+/* Touch press wash (desktop hover is handled smoothly by the shared glass-key glider) */
+@media (hover: none) {
+  .song-row:active::before {
     opacity: 1;
+    transition-duration: 90ms;
   }
+}
+
+@media (hover: hover) and (pointer: fine) {
   .song-row:hover .song-row-title {
     color: var(--accent);
   }
   .song-row:hover .song-row-dot {
-    opacity: 1;
+    opacity: 0;
   }
 }
 
@@ -82,17 +87,70 @@ body {
   outline-offset: 2px;
 }
 
-.song-row[data-highlighted='true']::before {
+.song-row[data-highlighted='true']::before,
+.song-row[data-anchored='true']::before {
   opacity: 1;
   box-shadow: inset 0 0 0 1.5px var(--accent);
 }
 
-.song-row[data-highlighted='true'] .song-row-title {
+.song-row[data-highlighted='true'] .song-row-title,
+.song-row[data-anchored='true'] .song-row-title,
+.song-row[data-last-copied='true'] .song-row-title {
   color: var(--accent);
 }
 
 .song-row[data-highlighted='true'] .song-row-dot {
   opacity: 1;
+}
+
+/* Unique 余韵印记 bloom */
+@keyframes markPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.45);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.16);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.mark-pop {
+  animation: markPop 180ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+/* Shared glass-key hover glider micro 3-bar soundwave (plays one gentle cycle on dwell) */
+@keyframes keyWaveOnce {
+  0% {
+    transform: scaleY(0.35);
+  }
+  45% {
+    transform: scaleY(1);
+  }
+  100% {
+    transform: scaleY(0.55);
+  }
+}
+
+.glass-key-wave-bar {
+  transform-origin: bottom center;
+  transform: scaleY(0.5);
+}
+
+.glass-key-glider[data-dwell='true'] .glass-key-wave-bar {
+  animation: keyWaveOnce 520ms cubic-bezier(0.23, 1, 0.32, 1) 1 forwards;
+}
+
+.glass-key-glider[data-dwell='true'] .glass-key-wave-bar:nth-child(2) {
+  animation-delay: 70ms;
+}
+
+.glass-key-glider[data-dwell='true'] .glass-key-wave-bar:nth-child(3) {
+  animation-delay: 140ms;
 }
 
 @keyframes cdRotate {
@@ -105,7 +163,7 @@ body {
 }
 
 .cd-spin {
-  animation: cdRotate 34s linear infinite;
+  animation: cdRotate 12s linear infinite;
 }
 
 @keyframes eqPulse {
@@ -237,12 +295,18 @@ dialog.dossier[open]::backdrop {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
   .cd-spin,
   .eq-bar,
   .check-pop,
+  .mark-pop,
+  .glass-key-wave-bar,
   .soft-pulse {
     animation: none;
   }
+  .glass-key-glider,
   .song-row::before,
   .lottery-tile,
   .lottery-tile::before,

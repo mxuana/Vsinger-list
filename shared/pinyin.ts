@@ -88,3 +88,49 @@ export function matchesPinyinSlots(slots: PinyinSlots, asciiQuery: string): bool
 export function isAsciiInitialsQuery(query: string): boolean {
   return /^[a-z0-9]+$/.test(query);
 }
+
+/**
+ * Find exact [start, end) UTF-16 ranges in `text` that match `query`,
+ * supporting both direct case-insensitive substring match and pinyin initials match
+ * (correctly skipping spaces/punctuation between matched characters).
+ */
+export function findHighlightRanges(text: string, rawQuery: string): Array<[number, number]> {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q || !text) return [];
+
+  const lower = text.toLowerCase();
+  const directIdx = lower.indexOf(q);
+  if (directIdx !== -1) {
+    return [[directIdx, directIdx + q.length]];
+  }
+
+  const compact = q.replace(/\s+/g, '');
+  if (!compact || !isAsciiInitialsQuery(compact)) return [];
+
+  const indexed: Array<{ opts: string; start: number; end: number }> = [];
+  let offset = 0;
+  for (const ch of text) {
+    const end = offset + ch.length;
+    const opts = charInitialOptions(ch);
+    if (opts) indexed.push({ opts, start: offset, end });
+    offset = end;
+  }
+
+  const m = compact.length;
+  if (m > indexed.length) return [];
+  const last = indexed.length - m;
+  outer: for (let i = 0; i <= last; i++) {
+    for (let j = 0; j < m; j++) {
+      if (!indexed[i + j].opts.includes(compact[j])) continue outer;
+    }
+    const ranges: Array<[number, number]> = [];
+    for (let j = 0; j < m; j++) {
+      const seg = indexed[i + j];
+      const prev = ranges[ranges.length - 1];
+      if (prev && prev[1] === seg.start) prev[1] = seg.end;
+      else ranges.push([seg.start, seg.end]);
+    }
+    return ranges;
+  }
+  return [];
+}

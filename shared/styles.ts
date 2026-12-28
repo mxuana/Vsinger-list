@@ -17,6 +17,10 @@ export const STYLE_DOT_COLOR: Record<string, string> = {
   红歌经典: '#E06D6D',
   空灵治愈: '#84B8E8',
   粤语经典: '#C9846B',
+  'Emo的歌': '#8C8EDB',
+  甜甜的歌: '#EC86A8',
+  晚安必点: '#7A9ED9',
+  热门歌单: '#E59A62',
 };
 
 export function getStyleDotColor(style: string, fallback: string): string {

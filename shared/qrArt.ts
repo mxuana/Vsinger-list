@@ -432,7 +432,7 @@ function card(profile: Profile, p: Palette, url: string, face: HTMLCanvasElement
   place(art, 540, 712, 748, 23, '#34497630');
   lettering(profile.name.trim() || '未命名', 540, 1162, 74, p.dark, 3);
   lettering(new URL(url).host, 540, 1242, 36, p.mid, 2, 'Baskerville, "Times New Roman", serif', 'center', 900, 400);
-  lettering('微信 / B站扫码直达歌单', 540, 1339, 28, p.dark, 2, sans, 'center', 392, 500);
+  lettering('扫码直达专属歌单', 540, 1339, 28, p.dark, 2, sans, 'center', 392, 500);
   return c.canvas;
 }
 

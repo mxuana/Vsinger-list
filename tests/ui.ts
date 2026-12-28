@@ -149,6 +149,16 @@ export async function crimsonRoutesUI() {
       assert.equal(w.document.querySelectorAll('[data-song-id^="linsuyue-"]').length, 444);
       assert.equal(w.document.querySelectorAll('[data-song-id]').length, 444);
       assert.equal(w.document.querySelectorAll('.dossier dt svg').length, 6);
+      // Lin Suyue defaults to simplified gift display: 0 noisy row icons, SC text still shown
+      assert.equal(w.document.querySelectorAll('[data-song-id] img').length, 0);
+      assert.ok(w.document.body.textContent?.includes('SC ¥30'));
+      assert.ok(w.document.body.textContent?.includes('已隐藏通用礼物图标'));
+      // Toggle back to full gift icons and verify filtering & all 834 icons
+      const showIconsBtn = Array.from(w.document.querySelectorAll('button')).find(
+        (b) => b.textContent === '显示礼物图标'
+      )!;
+      showIconsBtn.click();
+      await until(() => w.document.querySelectorAll('[data-song-id] img').length === 861, 'show full gift icons');
       for (const [name, count] of [['舰长', 417], ['SC', 27], ['心动盲盒', 417]] as const) {
         const chip = Array.from(w.document.querySelectorAll('button')).find((b) => b.textContent === name)!;
         chip.click();
@@ -348,10 +358,14 @@ export async function newFeaturesUI() {
     assert.equal(d.querySelector('[data-song-id]')?.getAttribute('data-song-id'), 'old-2');
     // Recent-added notice appears for returning visitor with 1 new song
     await until(() => d.body.textContent?.includes('又添了 1 首新曲'), 'recent-added notice');
-    // Click song with artist copies "点歌 天后-陈势安"
+    // Click song with artist copies "点歌 天后-陈势安" and leaves persistent 余韵印记
     d.querySelector<HTMLButtonElement>('[data-song-id="old-1"]')!.click();
     await until(() => copiedText === '点歌 天后-陈势安', 'copied command with artist');
-    // Pinyin initials search finds 天后 via "th" and 陈势安 via "csa"
+    await until(
+      () => d.querySelector('[data-song-id="old-1"]')?.getAttribute('data-last-copied') === 'true',
+      'persistent signature mark'
+    );
+    // Pinyin initials search finds 天后 via "th" (with watercolor <mark>) and 陈势安 via "csa"
     const input = d.querySelector('input')!;
     const setInput = (val: string) => {
       Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, 'value')!.set!.call(input, val);
@@ -360,6 +374,7 @@ export async function newFeaturesUI() {
     setInput('th');
     await until(() => d.querySelectorAll('[data-song-id]').length === 1, 'pinyin title match');
     assert.equal(d.querySelector('[data-song-id]')?.getAttribute('data-song-id'), 'old-1');
+    assert.equal(d.querySelector('[data-song-id="old-1"] mark')?.textContent, '天后');
     setInput('csa');
     await until(() => d.querySelectorAll('[data-song-id]').length === 1, 'pinyin artist match');
     assert.equal(d.querySelector('[data-song-id]')?.getAttribute('data-song-id'), 'old-1');

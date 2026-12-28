@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import {
   Search,
@@ -11,12 +11,17 @@ import {
   X,
   Link2,
   ArrowUpRight,
+  Eye,
+  EyeOff,
+  ChevronDown,
+  Check,
 } from 'lucide-react';
 import { BiliBadgeType, SongItem } from './types';
 import { useCatalog } from './useCatalog';
 import { DaylightVinylHero } from './components/DaylightVinylHero';
 import { SongRow } from './components/SongRow';
-import { formatSongCommand, matchesPrice, songBadges } from '../shared/songs';
+import { formatSongCommand, getUniversalGiftSignature, matchesPrice, songBadges } from '../shared/songs';
+import { getStyleDotColor } from '../shared/styles';
 import { copyToClipboard } from '../shared/clipboard';
 import { isAsciiInitialsQuery, matchesPinyinSlots, toPinyinSlots, type PinyinSlots } from '../shared/pinyin';
 import { BILI_BADGE_META } from './components/BiliBadge';
@@ -27,6 +32,7 @@ import { WishModal } from './components/WishModal';
 import { RandomPickModal } from './components/RandomPickModal';
 import { canonicalSlug, hostSlug, isViewerSlug, singerSlug, songbookUrl } from '../shared/singerUrl';
 import { DIRECTORY } from './data/profiles';
+import { getSignatureMark, SINGER_PRESENTATION } from './data/presentation';
 
 type ViewMode = 'length' | 'style';
 type FilterMode = BiliBadgeType | 'free' | 'new' | 'featured' | 'recent' | null;
@@ -282,22 +288,135 @@ function Songbook({
   const [baselineSeenIds, setBaselineSeenIds] = useState<Set<string> | null>(null);
   const [dismissedRecent, setDismissedRecent] = useState(false);
   const seenInitRef = useRef<string>('');
-  const copyTimerRef = useRef<number | undefined>(undefined);
   const [scrolledPastHero, setScrolledPastHero] = useState(false);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [lastCopiedId, setLastCopiedId] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; kind: 'song' | 'info' } | null>(null);
   const [posterOpen, setPosterOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [wishOpen, setWishOpen] = useState(false);
   const [wishPrefill, setWishPrefill] = useState('');
   const [randomOpen, setRandomOpen] = useState(false);
+  const [giftPref, setGiftPref] = useState<'hide' | 'show' | null>(null);
+  const [giftMenuOpen, setGiftMenuOpen] = useState(false);
+  const [activeChapter, setActiveChapter] = useState('');
+  const [tocOpen, setTocOpen] = useState(false);
+
+  // Refs for zero-re-render DOM FX (shared glass-key glider, needle progress bar, flip-side anchor)
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const gliderRef = useRef<HTMLDivElement | null>(null);
+  const stickyBarRef = useRef<HTMLDivElement | null>(null);
+  const progressBarRef = useRef<HTMLDivElement | null>(null);
+  const progressPearlRef = useRef<HTMLSpanElement | null>(null);
+  const gliderStateRef = useRef<{
+    row: HTMLElement | null;
+    x: number;
+    y: number;
+    visible: boolean;
+    raf: number;
+    dwellTimer: number;
+  }>({ row: null, x: 0, y: 0, visible: false, raf: 0, dwellTimer: 0 });
+  const flipAnchorRef = useRef<{ id: string; top: number } | null>(null);
+  const anchorTimerRef = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    if (!singer) return;
+    setGiftMenuOpen(false);
+    setTocOpen(false);
+    setLastCopiedId(null);
+    try {
+      const saved = window.localStorage.getItem(`daylight:gift-icons:${singer.id}`);
+      setGiftPref(saved === 'hide' || saved === 'show' ? saved : null);
+    } catch {
+      setGiftPref(null);
+    }
+  }, [singer?.id]);
+
+  const hideGlider = useCallback(() => {
+    const st = gliderStateRef.current;
+    st.row = null;
+    st.visible = false;
+    window.clearTimeout(st.dwellTimer);
+    if (st.raf) {
+      window.cancelAnimationFrame(st.raf);
+      st.raf = 0;
+    }
+    const el = gliderRef.current;
+    if (el) {
+      el.style.opacity = '0';
+      el.removeAttribute('data-dwell');
+    }
+  }, []);
+
+  const handleGridPointerOver = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (e.pointerType === 'touch') return;
+      const target = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-song-id]');
+      const st = gliderStateRef.current;
+      if (!target || !gridRef.current?.contains(target)) return;
+      if (target === st.row && st.visible) return;
+      st.row = target;
+      window.clearTimeout(st.dwellTimer);
+      const glider = gliderRef.current;
+      if (!glider) return;
+      glider.removeAttribute('data-dwell');
+
+      if (st.raf) window.cancelAnimationFrame(st.raf);
+      st.raf = window.requestAnimationFrame(() => {
+        st.raf = 0;
+        const row = st.row;
+        const g = gliderRef.current;
+        if (!row || !g) return;
+        const x = row.offsetLeft;
+        const y = row.offsetTop;
+        const w = row.offsetWidth;
+        const h = row.offsetHeight;
+        const jump = Math.hypot(x - st.x, y - st.y);
+        const snap = reducedMotion || !st.visible || jump > 360;
+        g.style.transition = snap
+          ? 'opacity 110ms cubic-bezier(0.23, 1, 0.32, 1)'
+          : 'transform 110ms cubic-bezier(0.23, 1, 0.32, 1), width 110ms cubic-bezier(0.23, 1, 0.32, 1), height 110ms cubic-bezier(0.23, 1, 0.32, 1), opacity 110ms cubic-bezier(0.23, 1, 0.32, 1)';
+        g.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+        g.style.width = `${w}px`;
+        g.style.height = `${h}px`;
+        g.style.opacity = '1';
+        const isLastCopied = row.getAttribute('data-last-copied') === 'true';
+        g.setAttribute('data-hide-wave', isLastCopied ? 'true' : 'false');
+        st.x = x;
+        st.y = y;
+        st.visible = true;
+
+        if (!reducedMotion && !isLastCopied) {
+          st.dwellTimer = window.setTimeout(() => {
+            if (st.row === row && gliderRef.current) {
+              gliderRef.current.setAttribute('data-dwell', 'true');
+            }
+          }, 115);
+        }
+      });
+    },
+    [reducedMotion]
+  );
 
   useEffect(
     () => () => {
-      window.clearTimeout(copyTimerRef.current);
+      window.clearTimeout(anchorTimerRef.current);
+      hideGlider();
     },
-    []
+    [hideGlider]
   );
+
+  const hideGiftIcons = giftPref ? giftPref === 'hide' : Boolean(singer?.hideGiftIconsByDefault);
+  const toggleGiftIcons = () => {
+    if (!singer) return;
+    const next: 'hide' | 'show' = hideGiftIcons ? 'show' : 'hide';
+    setGiftPref(next);
+    setGiftMenuOpen(false);
+    try {
+      window.localStorage.setItem(`daylight:gift-icons:${singer.id}`, next);
+    } catch {
+      // ignore storage failure
+    }
+  };
 
   // Track songs added since the visitor's previous visit (never triggers on first visit).
   useEffect(() => {
@@ -332,37 +451,109 @@ function Songbook({
   }, [singer, lockedByHost, slug]);
 
   useEffect(() => {
-    const onScroll = () => setScrolledPastHero(window.scrollY > 260);
-    onScroll();
+    let raf = 0;
+    const syncScroll = () => {
+      raf = 0;
+      const y = window.scrollY;
+      setScrolledPastHero(y > 260);
+      hideGlider();
+      const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+      const pct = Math.max(0, Math.min(1, y / maxScroll));
+      if (progressBarRef.current) {
+        progressBarRef.current.style.transform = `scaleX(${pct})`;
+      }
+      if (progressPearlRef.current) {
+        progressPearlRef.current.style.left = `${(pct * 100).toFixed(2)}%`;
+        progressPearlRef.current.style.opacity = pct > 0.015 ? '1' : '0';
+      }
+    };
+    const onScroll = () => {
+      if (!raf) raf = window.requestAnimationFrame(syncScroll);
+    };
+    syncScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (raf) window.cancelAnimationFrame(raf);
+    };
+  }, [hideGlider]);
 
-  const showToast = (msg: string) => {
-    setToast(msg);
+  const showToast = useCallback((message: string, kind: 'song' | 'info' = 'info') => {
+    setToast({ message, kind });
     window.clearTimeout((window as unknown as { __toastTimer?: number }).__toastTimer);
     (window as unknown as { __toastTimer?: number }).__toastTimer = window.setTimeout(() => {
       setToast(null);
-    }, 2200);
-  };
+    }, kind === 'song' ? 2500 : 2200);
+  }, []);
+
+  const spawnClickFX = useCallback(
+    (btn: HTMLButtonElement, clientX: number, clientY: number, accent: string, accentSoft: string, isPaw: boolean) => {
+      if (reducedMotion || typeof btn.animate !== 'function') return;
+      const rect = btn.getBoundingClientRect();
+      const x = clientX ? clientX - rect.left : rect.width * 0.35;
+      const y = clientY ? clientY - rect.top : rect.height * 0.5;
+
+      // 1. Single delicate watercolor ripple ring (260ms)
+      const ripple = document.createElement('span');
+      ripple.setAttribute('aria-hidden', 'true');
+      const size = Math.max(rect.width, 120) * 1.1;
+      ripple.style.cssText = `position:absolute;left:${x - size / 2}px;top:${y - size / 2}px;width:${size}px;height:${size}px;border-radius:999px;pointer-events:none;z-index:2;background:radial-gradient(circle, ${accentSoft} 0%, transparent 72%);`;
+      btn.appendChild(ripple);
+      const rAnim = ripple.animate(
+        [
+          { transform: 'scale(0.12)', opacity: 0.78 },
+          { transform: 'scale(1.15)', opacity: 0 },
+        ],
+        { duration: 260, easing: 'cubic-bezier(0.23, 1, 0.32, 1)', fill: 'forwards' }
+      );
+      rAnim.onfinish = () => ripple.remove();
+
+      // 2. At most ONE dainty floating motif (cat paw for Tangyu, musical note for others)
+      const grid = gridRef.current;
+      if (!grid) return;
+      const gRect = grid.getBoundingClientRect();
+      const motif = document.createElement('span');
+      motif.setAttribute('aria-hidden', 'true');
+      motif.style.cssText = `position:absolute;left:${rect.left - gRect.left + 10}px;top:${rect.top - gRect.top + 6}px;pointer-events:none;z-index:25;color:${accent};font-size:13px;line-height:1;`;
+      motif.innerHTML = isPaw
+        ? '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><ellipse cx="12" cy="15.2" rx="5.2" ry="4.3"/><circle cx="6.2" cy="10.2" r="2.1"/><circle cx="10" cy="7.3" r="2.2"/><circle cx="14.2" cy="7.3" r="2.2"/><circle cx="17.8" cy="10.2" r="2.1"/></svg>'
+        : '♪';
+      grid.appendChild(motif);
+      const mAnim = motif.animate(
+        [
+          { transform: 'translate3d(0, 0, 0) scale(0.75)', opacity: 0.9 },
+          { transform: 'translate3d(4px, -22px, 0) scale(1.08)', opacity: 0 },
+        ],
+        { duration: 480, easing: 'cubic-bezier(0.23, 1, 0.32, 1)', fill: 'forwards' }
+      );
+      mAnim.onfinish = () => motif.remove();
+    },
+    [reducedMotion]
+  );
 
   const handleCopySong = useCallback(
-    async (song: SongItem) => {
+    async (song: SongItem, event: React.MouseEvent<HTMLButtonElement>) => {
       if (!singer) return;
+      const btn = event.currentTarget;
+      const { clientX, clientY } = event;
       const command = formatSongCommand(singer.copyPrefix, song);
       const ok = await copyToClipboard(command);
       if (ok) {
-        setCopiedId(song.id);
-        showToast(`已复制「${command}」`);
-        window.clearTimeout(copyTimerRef.current);
-        copyTimerRef.current = window.setTimeout(() => {
-          setCopiedId((prev) => (prev === song.id ? null : prev));
-        }, 1300);
+        setLastCopiedId(song.id);
+        showToast(`已复制「${command}」`, 'song');
+        spawnClickFX(
+          btn,
+          clientX,
+          clientY,
+          singer.theme.accent,
+          singer.theme.accentSoft,
+          getSignatureMark(singer.id) === 'paw'
+        );
       } else {
-        showToast(`请手动复制：${command}`);
+        showToast(`请手动复制：${command}`, 'info');
       }
     },
-    [singer]
+    [singer, showToast, spawnClickFX]
   );
 
   const handleCopyShareLink = async () => {
@@ -410,6 +601,8 @@ function Songbook({
 
   const hasFreeSongs = useMemo(() => orderedSongs.some((song) => matchesPrice(song, 'free')), [orderedSongs]);
   const activeSingerBadges = useMemo(() => songBadges(orderedSongs), [orderedSongs]);
+  const universalGiftSignature = useMemo(() => getUniversalGiftSignature(orderedSongs), [orderedSongs]);
+  const presentation = singer ? SINGER_PRESENTATION[singer.id] : undefined;
 
   const pinyinIndex = useMemo(() => {
     if (!orderedSongs.length) return null;
@@ -465,27 +658,134 @@ function Songbook({
     });
   }, [singer, orderedSongs, activeFilter, deferredQuery, pinyinIndex, recentAddedIds]);
 
-  const flatGridItems = useMemo(() => {
-    if (viewMode === 'length') {
-      return filteredSongs.map((song) => ({ kind: 'song' as const, song }));
-    }
+  const styleGroups = useMemo(() => {
     const groups = new Map<string, SongItem[]>();
     for (const song of filteredSongs) {
       const list = groups.get(song.style) || [];
       list.push(song);
       groups.set(song.style, list);
     }
+    const accent = singer?.theme.accent || '#627FCE';
+    return Array.from(groups.entries()).map(([name, songs]) => ({
+      name,
+      songs,
+      count: songs.length,
+      color: getStyleDotColor(name, accent),
+    }));
+  }, [filteredSongs, singer?.theme.accent]);
+
+  const flatGridItems = useMemo(() => {
+    if (viewMode === 'length') {
+      return filteredSongs.map((song) => ({ kind: 'song' as const, song }));
+    }
     const items: Array<
-      | { kind: 'heading'; name: string; count: number; first: boolean }
+      | { kind: 'heading'; name: string; count: number; color: string; first: boolean }
       | { kind: 'song'; song: SongItem }
     > = [];
-    let idx = 0;
-    for (const [name, songs] of groups.entries()) {
-      items.push({ kind: 'heading', name, count: songs.length, first: idx++ === 0 });
-      for (const song of songs) items.push({ kind: 'song', song });
-    }
+    styleGroups.forEach((group, idx) => {
+      items.push({ kind: 'heading', name: group.name, count: group.count, color: group.color, first: idx === 0 });
+      for (const song of group.songs) items.push({ kind: 'song', song });
+    });
     return items;
-  }, [filteredSongs, viewMode]);
+  }, [filteredSongs, viewMode, styleGroups]);
+
+  // Track active visible style chapter via lightweight IntersectionObserver on headings only
+  useEffect(() => {
+    if (viewMode !== 'style' || !styleGroups.length) {
+      setActiveChapter('');
+      setTocOpen(false);
+      return;
+    }
+    setActiveChapter((prev) => (styleGroups.some((g) => g.name === prev) ? prev : styleGroups[0].name));
+    if (typeof IntersectionObserver === 'undefined') return;
+    const headings = Array.from(document.querySelectorAll<HTMLElement>('[data-chapter-heading]'));
+    if (!headings.length) return;
+    const stickyH = stickyBarRef.current?.offsetHeight ?? 56;
+    const io = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((e) => e.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+        if (visible.length) {
+          const name = visible[0].target.getAttribute('data-chapter-heading');
+          if (name) setActiveChapter(name);
+        }
+      },
+      { rootMargin: `-${stickyH + 8}px 0px -65% 0px`, threshold: 0 }
+    );
+    headings.forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, [viewMode, styleGroups]);
+
+  // Reset glass-key glider whenever filter / query / view changes
+  useEffect(() => {
+    hideGlider();
+  }, [viewMode, activeFilter, deferredQuery, hideGlider]);
+
+  // 「唱片翻面」: anchor a visible song before flipping between length <-> style views
+  const handleSwitchViewMode = useCallback(
+    (nextMode: ViewMode) => {
+      if (nextMode === viewMode) return;
+      hideGlider();
+      setTocOpen(false);
+      const grid = gridRef.current;
+      if (grid && window.scrollY > 180) {
+        const stickyH = stickyBarRef.current?.offsetHeight ?? 52;
+        const rows = Array.from(grid.querySelectorAll<HTMLElement>('[data-song-id]'));
+        let anchor: HTMLElement | null = null;
+        if (lastCopiedId) {
+          const copiedEl = rows.find((el) => el.getAttribute('data-song-id') === lastCopiedId);
+          if (copiedEl) {
+            const r = copiedEl.getBoundingClientRect();
+            if (r.top >= stickyH && r.bottom <= window.innerHeight) anchor = copiedEl;
+          }
+        }
+        if (!anchor) {
+          anchor =
+            rows.find((el) => {
+              const r = el.getBoundingClientRect();
+              return r.top >= stickyH + 8 && r.top <= window.innerHeight * 0.65;
+            }) ?? null;
+        }
+        if (anchor) {
+          const id = anchor.getAttribute('data-song-id');
+          if (id) flipAnchorRef.current = { id, top: anchor.getBoundingClientRect().top };
+        }
+      }
+      setViewMode(nextMode);
+    },
+    [viewMode, lastCopiedId, hideGlider]
+  );
+
+  useLayoutEffect(() => {
+    const saved = flipAnchorRef.current;
+    if (!saved) return;
+    flipAnchorRef.current = null;
+    const el = gridRef.current?.querySelector<HTMLElement>(`[data-song-id="${CSS.escape ? CSS.escape(saved.id) : saved.id}"]`);
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const delta = rect.top - saved.top;
+    if (Math.abs(delta) > 2) {
+      window.scrollBy(0, delta);
+    }
+    if (!reducedMotion) {
+      el.setAttribute('data-anchored', 'true');
+      window.clearTimeout(anchorTimerRef.current);
+      anchorTimerRef.current = window.setTimeout(() => {
+        el.removeAttribute('data-anchored');
+      }, 420);
+    }
+  }, [viewMode, reducedMotion]);
+
+  const scrollToChapter = useCallback((name: string) => {
+    setTocOpen(false);
+    setActiveChapter(name);
+    const el = document.querySelector<HTMLElement>(`[data-chapter-heading="${name.replace(/"/g, '\\"')}"]`);
+    if (!el) return;
+    const stickyH = stickyBarRef.current?.offsetHeight ?? 56;
+    const targetTop = Math.max(0, window.scrollY + el.getBoundingClientRect().top - stickyH - 14);
+    window.scrollTo({ top: targetTop, behavior: reducedMotion ? 'auto' : 'smooth' });
+  }, [reducedMotion]);
 
   const handleRandomPick = () => {
     if (filteredSongs.length === 0 || !singer) {
@@ -526,6 +826,9 @@ function Songbook({
       {/* ================= UNIFIED DAYLIGHT RECORD STAGE (DEDICATED SINGER) ================= */}
       <DaylightVinylHero
         singer={singer}
+        presentation={presentation}
+        reducedMotion={reducedMotion}
+        pauseMedia={qrOpen || posterOpen || randomOpen || wishOpen}
         topBar={
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-[11px] tracking-[0.2em] text-[var(--text-secondary)] uppercase select-none">
@@ -549,15 +852,18 @@ function Songbook({
         }
       />
 
-      {/* ================= COMPACT 48PX TRULY-STICKY COMMAND BAR ================= */}
-      <div className="sticky top-0 z-20 border-b border-[var(--hairline)] bg-[var(--bg-page)]/96 transition-colors duration-300">
-        <div className="mx-auto flex min-h-[48px] max-w-[1160px] flex-wrap items-center justify-between gap-3 px-5 py-2 sm:px-8">
-          <div className="flex items-center gap-5">
+      {/* ================= COMPACT 48PX TRULY-STICKY COMMAND BAR + NEEDLE PROGRESS ================= */}
+      <div
+        ref={stickyBarRef}
+        className="sticky top-0 z-20 border-b border-[var(--hairline)] bg-[var(--bg-page)]/96 transition-colors duration-300"
+      >
+        <div className="mx-auto flex min-h-[48px] max-w-[1160px] flex-wrap items-center justify-between gap-2.5 px-5 py-2 sm:gap-3 sm:px-8">
+          <div className="flex items-center gap-4 sm:gap-5">
             {scrolledPastHero && (
               <button
                 type="button"
-                onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-                className="hidden cursor-pointer items-center gap-2 pr-1 transition-opacity duration-150 hover:opacity-80 sm:inline-flex"
+                onClick={() => window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' })}
+                className="inline-flex cursor-pointer items-center gap-2 pr-0.5 transition-opacity duration-150 hover:opacity-80 active:scale-95 sm:pr-1"
                 title="回到顶部"
               >
                 <span className="h-6 w-6 shrink-0 overflow-hidden rounded-full ring-2 ring-white shadow-xs">
@@ -572,10 +878,10 @@ function Songbook({
                     </span>
                   )}
                 </span>
-                <span className="font-display-serif text-[13.5px] font-medium whitespace-nowrap text-[var(--text-primary)]">
+                <span className="font-display-serif hidden text-[13.5px] font-medium whitespace-nowrap text-[var(--text-primary)] sm:inline">
                   {singer.name}
                 </span>
-                <span className="h-3 w-[1px] bg-[var(--hairline-strong)]" />
+                <span className="hidden h-3 w-[1px] bg-[var(--hairline-strong)] sm:inline-block" />
               </button>
             )}
 
@@ -588,7 +894,7 @@ function Songbook({
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setViewMode(tab.id)}
+                  onClick={() => handleSwitchViewMode(tab.id)}
                   className="relative cursor-pointer py-1 text-[14px] tracking-wide transition-colors duration-150"
                   style={{
                     color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
@@ -607,10 +913,73 @@ function Songbook({
                 </button>
               );
             })}
+
+            {/* Living Chapter Pill + Lightweight TOC Dropdown (in style mode) */}
+            {viewMode === 'style' && styleGroups.length > 1 && (
+              <div className="relative">
+                <button
+                  type="button"
+                  aria-expanded={tocOpen}
+                  aria-label="切换风格章节目录"
+                  onClick={() => setTocOpen((v) => !v)}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white/85 px-2.5 py-1 text-[12px] font-medium text-[var(--text-primary)] shadow-[0_1px_6px_rgba(35,40,52,0.05)] ring-1 ring-black/[0.06] transition-colors hover:bg-white active:scale-[0.97]"
+                >
+                  <span
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{
+                      backgroundColor:
+                        styleGroups.find((g) => g.name === activeChapter)?.color || singer.theme.accent,
+                    }}
+                  />
+                  <span className="max-w-[92px] truncate sm:max-w-[140px]">
+                    {activeChapter || styleGroups[0].name}
+                  </span>
+                  <ChevronDown
+                    className={`h-3 w-3 text-[var(--text-secondary)] transition-transform duration-150 ${
+                      tocOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {tocOpen && (
+                  <div
+                    role="menu"
+                    className="check-pop absolute top-full left-0 z-30 mt-2 w-52 overflow-hidden rounded-2xl border border-white/95 bg-white/96 p-1.5 shadow-[0_14px_36px_rgba(35,40,52,0.12)] backdrop-blur-md"
+                  >
+                    {styleGroups.map((group) => {
+                      const isCur = group.name === activeChapter;
+                      return (
+                        <button
+                          key={group.name}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => scrollToChapter(group.name)}
+                          className="flex w-full cursor-pointer items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-[12.5px] transition-colors hover:bg-black/[0.04]"
+                          style={{
+                            backgroundColor: isCur ? singer.theme.accentSoft : undefined,
+                            color: isCur ? singer.theme.accent : 'var(--text-primary)',
+                            fontWeight: isCur ? 600 : 400,
+                          }}
+                        >
+                          <span className="flex min-w-0 items-center gap-2">
+                            <span
+                              className="h-2 w-2 shrink-0 rounded-full"
+                              style={{ backgroundColor: group.color }}
+                            />
+                            <span className="truncate">{group.name}</span>
+                          </span>
+                          <span className="font-mono-num text-[11px] opacity-65">{group.count}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="flex w-full items-center gap-2 sm:w-auto sm:gap-5">
-            <label className="relative flex min-w-0 flex-1 items-center rounded-full bg-black/[0.04] px-2.5 py-1 transition-colors duration-150 focus-within:bg-white focus-within:ring-1 focus-within:ring-[var(--accent)]/40 sm:w-48 sm:flex-initial sm:px-3">
+            <label className="relative flex min-w-0 flex-1 items-center rounded-full bg-black/[0.04] px-2.5 py-1 transition-colors duration-150 focus-within:bg-white focus-within:ring-1 focus-within:ring-[var(--accent)]/40 sm:w-52 sm:flex-initial sm:px-3">
               <Search className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" />
               <input
                 type="text"
@@ -618,8 +987,17 @@ function Songbook({
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="搜歌 / 首字母"
                 aria-label="搜歌名、歌手、首字母或风格"
-                className="min-w-0 w-full bg-transparent pr-4 pl-2 text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none"
+                className="min-w-0 w-full bg-transparent pr-14 pl-2 text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none"
               />
+              {searchQuery.trim() && (
+                <span
+                  aria-live="polite"
+                  className="font-mono-num pointer-events-none absolute right-7 rounded-full px-1.5 py-[1px] text-[10.5px] font-medium"
+                  style={{ backgroundColor: singer.theme.accentSoft, color: singer.theme.accent }}
+                >
+                  {filteredSongs.length}
+                </span>
+              )}
               {searchQuery && (
                 <button
                   type="button"
@@ -678,6 +1056,40 @@ function Songbook({
               </button>
             )}
           </div>
+        </div>
+
+        {/* 1.5px Needle Progress Track along bottom rim of sticky bar */}
+        <div aria-hidden="true" className="pointer-events-none relative h-[2px] w-full overflow-visible bg-black/[0.03]">
+          {viewMode === 'style' && styleGroups.length > 1 && filteredSongs.length > 0 ? (
+            <div className="flex h-full w-full opacity-35">
+              {styleGroups.map((g) => (
+                <span
+                  key={g.name}
+                  style={{
+                    width: `${(g.count / filteredSongs.length) * 100}%`,
+                    backgroundColor: g.color,
+                  }}
+                />
+              ))}
+            </div>
+          ) : null}
+          <div
+            ref={progressBarRef}
+            className="absolute inset-0 origin-left will-change-transform"
+            style={{
+              transform: 'scaleX(0)',
+              background: `linear-gradient(90deg, ${singer.theme.accent}70 0%, ${singer.theme.accent} 100%)`,
+            }}
+          />
+          <span
+            ref={progressPearlRef}
+            className="absolute top-1/2 h-[6px] w-[6px] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-0 transition-opacity duration-200"
+            style={{
+              left: '0%',
+              backgroundColor: '#FFFFFF',
+              boxShadow: `0 0 0 1.5px ${singer.theme.accent}, 0 0 8px ${singer.theme.accent}`,
+            }}
+          />
         </div>
       </div>
 
@@ -778,7 +1190,7 @@ function Songbook({
             </button>
           )}
 
-          {(hasFreeSongs || activeFilter === 'free') && (
+          {((hasFreeSongs && activeSingerBadges.length > 0) || activeFilter === 'free') && (
             <button
               type="button"
               onClick={() => setActiveFilter(activeFilter === 'free' ? null : 'free')}
@@ -793,34 +1205,91 @@ function Songbook({
             </button>
           )}
 
-          {activeSingerBadges.map((type) => {
-            const meta = BILI_BADGE_META[type];
-            const selected = activeFilter === type;
-            return (
+          {activeSingerBadges.length > 0 && !hideGiftIcons &&
+            activeSingerBadges.map((type) => {
+              const meta = BILI_BADGE_META[type];
+              const selected = activeFilter === type;
+              return (
+                <button
+                  key={type}
+                  type="button"
+                  onClick={() => setActiveFilter(selected ? null : type)}
+                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-opacity duration-150 active:scale-[0.97] sm:px-3 sm:text-[12px]"
+                  style={{
+                    color: meta.color,
+                    backgroundColor: selected ? meta.bgTint : 'rgba(255,255,255,0.88)',
+                    boxShadow: selected
+                      ? `inset 0 0 0 1.5px ${meta.color}`
+                      : '0 1px 4px rgba(35,40,52,0.04)',
+                    fontWeight: selected ? 600 : 500,
+                  }}
+                >
+                  <img
+                    src={meta.iconSrc}
+                    alt={meta.name}
+                    className="h-3.5 w-3.5 shrink-0 object-contain sm:h-4 sm:w-4"
+                    draggable={false}
+                  />
+                  <span>{meta.name}</span>
+                </button>
+              );
+            })}
+
+          {activeSingerBadges.length > 0 && hideGiftIcons && (
+            <>
               <button
-                key={type}
                 type="button"
-                onClick={() => setActiveFilter(selected ? null : type)}
-                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-opacity duration-150 active:scale-[0.97] sm:px-3 sm:text-[12px]"
+                aria-expanded={giftMenuOpen}
+                onClick={() => setGiftMenuOpen((v) => !v)}
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-colors duration-150 active:scale-[0.97] sm:px-3 sm:text-[12px]"
                 style={{
-                  color: meta.color,
-                  backgroundColor: selected ? meta.bgTint : 'rgba(255,255,255,0.88)',
-                  boxShadow: selected
-                    ? `inset 0 0 0 1.5px ${meta.color}`
-                    : '0 1px 4px rgba(35,40,52,0.04)',
-                  fontWeight: selected ? 600 : 500,
+                  backgroundColor:
+                    activeFilter && activeSingerBadges.includes(activeFilter as BiliBadgeType)
+                      ? singer.theme.accentSoft
+                      : 'rgba(255,255,255,0.84)',
+                  color:
+                    activeFilter && activeSingerBadges.includes(activeFilter as BiliBadgeType)
+                      ? singer.theme.accent
+                      : 'var(--text-secondary)',
+                  boxShadow: '0 1px 4px rgba(35,40,52,0.04)',
                 }}
               >
-                <img
-                  src={meta.iconSrc}
-                  alt={meta.name}
-                  className="h-3.5 w-3.5 shrink-0 object-contain sm:h-4 sm:w-4"
-                  draggable={false}
+                <span>
+                  点歌条件
+                  {activeFilter && activeSingerBadges.includes(activeFilter as BiliBadgeType)
+                    ? ` · ${BILI_BADGE_META[activeFilter as BiliBadgeType].name}`
+                    : ''}
+                </span>
+                <ChevronDown
+                  className={`h-3 w-3 transition-transform duration-150 ${giftMenuOpen ? 'rotate-180' : ''}`}
                 />
-                <span>{meta.name}</span>
               </button>
-            );
-          })}
+
+              {giftMenuOpen &&
+                activeSingerBadges.map((type) => {
+                  const meta = BILI_BADGE_META[type];
+                  const selected = activeFilter === type;
+                  return (
+                    <button
+                      key={type}
+                      type="button"
+                      onClick={() => setActiveFilter(selected ? null : type)}
+                      className="inline-flex shrink-0 cursor-pointer items-center rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-colors duration-150 active:scale-[0.97] sm:px-3 sm:text-[12px]"
+                      style={{
+                        color: meta.color,
+                        backgroundColor: selected ? meta.bgTint : 'rgba(255,255,255,0.88)',
+                        boxShadow: selected
+                          ? `inset 0 0 0 1.5px ${meta.color}`
+                          : '0 1px 4px rgba(35,40,52,0.04)',
+                        fontWeight: selected ? 600 : 500,
+                      }}
+                    >
+                      <span>{meta.name}</span>
+                    </button>
+                  );
+                })}
+            </>
+          )}
 
           {activeFilter && (
             <button
@@ -832,7 +1301,25 @@ function Songbook({
               <span>全部</span>
             </button>
           )}
+
+          {activeSingerBadges.length > 0 && (
+            <button
+              type="button"
+              aria-pressed={hideGiftIcons}
+              onClick={toggleGiftIcons}
+              className="ml-auto inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] text-[var(--text-secondary)] transition-colors duration-150 hover:bg-black/[0.04] hover:text-[var(--text-primary)] active:scale-[0.97]"
+            >
+              {hideGiftIcons ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+              <span>{hideGiftIcons ? '显示礼物图标' : '隐藏礼物图标'}</span>
+            </button>
+          )}
         </div>
+
+        {activeSingerBadges.length > 0 && hideGiftIcons && universalGiftSignature && (
+          <p className="mt-1.5 text-[11.5px] text-[var(--text-secondary)] opacity-85">
+            已隐藏通用礼物图标，未标金额的曲目按普通点歌规则，具体权益见上方公告。
+          </p>
+        )}
       </section>
 
       {/* ================= FLAT ZERO-REMOUNT SONG INDEX ================= */}
@@ -860,18 +1347,55 @@ function Songbook({
             )}
           </div>
         ) : (
-          <div className={`relative z-10 ${songGrid}`}>
+          <div
+            ref={gridRef}
+            onPointerOver={handleGridPointerOver}
+            onPointerLeave={hideGlider}
+            className={`relative z-10 ${songGrid}`}
+          >
+            {/* Shared Single-Node 「玻璃琴键」 Glider + 3-bar Micro Soundwave (0 per-row React re-renders) */}
+            <div
+              ref={gliderRef}
+              aria-hidden="true"
+              className="glass-key-glider pointer-events-none absolute top-0 left-0 z-0 hidden rounded-xl opacity-0 will-change-transform sm:block"
+              style={{
+                background: `linear-gradient(135deg, rgba(255,255,255,0.82) 0%, ${singer.theme.accentSoft} 100%)`,
+                boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.92), 0 4px 14px rgba(35,40,52,0.04)',
+              }}
+            >
+              <span
+                className="absolute top-1/2 left-[11px] flex h-3 -translate-y-1/2 items-end gap-[2px] transition-opacity duration-150 [[data-hide-wave='true']>&]:opacity-0"
+                style={{ color: singer.theme.accent }}
+              >
+                <span className="glass-key-wave-bar h-[8px] w-[2px] rounded-full bg-current" />
+                <span className="glass-key-wave-bar h-[12px] w-[2px] rounded-full bg-current" />
+                <span className="glass-key-wave-bar h-[9px] w-[2px] rounded-full bg-current" />
+              </span>
+            </div>
+
             {flatGridItems.map((item) =>
               item.kind === 'heading' ? (
                 <div
                   key={`group:${item.name}`}
-                  className={`col-span-full mb-2 flex items-baseline justify-between border-b border-[var(--hairline-strong)] pb-1.5 ${
-                    item.first ? '' : 'mt-8'
+                  data-chapter-heading={item.name}
+                  className={`col-span-full mb-2.5 flex items-baseline justify-between border-b pb-2 ${
+                    item.first ? '' : 'mt-9'
                   }`}
+                  style={{ borderColor: `${item.color}38` }}
                 >
-                  <h2 className="font-display-serif text-[19px] font-medium tracking-[0.04em] text-[var(--text-primary)]">
-                    {item.name}
-                  </h2>
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      aria-hidden="true"
+                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                      style={{
+                        backgroundColor: item.color,
+                        boxShadow: `0 0 0 4px ${item.color}22`,
+                      }}
+                    />
+                    <h2 className="font-display-serif text-[19px] font-medium tracking-[0.04em] text-[var(--text-primary)]">
+                      {item.name}
+                    </h2>
+                  </div>
                   <span className="font-mono-num text-[11px] tracking-[0.14em] text-[var(--text-secondary)]">
                     {item.count} TRACKS
                   </span>
@@ -884,7 +1408,11 @@ function Songbook({
                   accentSoft={singer.theme.accentSoft}
                   artistTint={singer.theme.artistTint}
                   isHighlighted={false}
-                  isCopied={copiedId === item.song.id}
+                  isLastCopied={lastCopiedId === item.song.id}
+                  markKind={getSignatureMark(singer.id)}
+                  highlightQuery={deferredQuery.trim()}
+                  hideGiftIcons={hideGiftIcons}
+                  universalGiftSignature={universalGiftSignature}
                   onSelect={handleCopySong}
                 />
               )
@@ -930,17 +1458,42 @@ function Songbook({
         />
       )}
 
-      {/* ================= FLOATING TOAST ================= */}
+      {/* ================= FLOATING PEARL VINYL / INFO TOAST ================= */}
       <AnimatePresence>
         {toast && (
           <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 8 }}
+            key={toast.kind + ':' + toast.message}
+            initial={{ opacity: 0, y: 10, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 6, scale: 0.98 }}
             transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
-            className="fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-full bg-white px-5 py-2.5 text-[13px] text-[var(--text-primary)] shadow-[0_10px_28px_rgba(35,40,52,0.12)] ring-1 ring-black/8"
+            className="fixed bottom-6 left-1/2 z-50 flex max-w-[92vw] -translate-x-1/2 items-center gap-2.5 rounded-full bg-white/94 px-4 py-2 text-[13px] text-[var(--text-primary)] shadow-[0_14px_34px_rgba(35,40,52,0.14)] ring-1 ring-black/8 backdrop-blur-md"
           >
-            <span>{toast}</span>
+            {toast.kind === 'song' && (
+              <span
+                className={`${reducedMotion ? '' : 'cd-spin'} relative flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full p-[2px] ring-1 ring-black/8`}
+                style={{
+                  background:
+                    singer.theme.discGradient ||
+                    `conic-gradient(from 0deg, #fff, ${singer.theme.accentSoft}, #fff)`,
+                }}
+              >
+                {singer.avatar ? (
+                  <img src={singer.avatar} alt="" className="h-full w-full rounded-full object-cover" />
+                ) : (
+                  <span
+                    className="flex h-full w-full items-center justify-center rounded-full text-[9px] font-medium text-white"
+                    style={{ backgroundColor: singer.theme.accent }}
+                  >
+                    {singer.avatarFallbackText}
+                  </span>
+                )}
+              </span>
+            )}
+            <span className="truncate">{toast.message}</span>
+            {toast.kind === 'song' && (
+              <Check className="check-pop h-3.5 w-3.5 shrink-0 stroke-[2.5]" style={{ color: singer.theme.accent }} />
+            )}
           </motion.div>
         )}
       </AnimatePresence>

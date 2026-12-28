@@ -7,6 +7,7 @@ export function singerVolume(id: string, rowid: number) {
   if (id === 'moxy') return 1;
   if (id === 'koi') return 2;
   if (id === 'linsuyue') return 3;
+  if (id === 'tangyu') return 4;
   return rowid;
 }
 
@@ -14,11 +15,12 @@ export function canonicalSlug(raw: string) {
   const key = raw.trim().toLowerCase();
   if (key === 'suannai' || key === 'yogurt') return 'moxy';
   if (key === 'linsangkoi') return 'linsang';
+  if (key === 'tangyuxiaobao') return 'tangyu';
   return singerSlug(key);
 }
 
 export function isViewerSlug(slug: string) {
-  return /^(moxy|linsang|linsuyue|v-[a-f0-9]{10})$/.test(slug);
+  return /^(moxy|linsang|linsuyue|tangyu|v-[a-f0-9]{10})$/.test(slug);
 }
 
 export function hostSlug(hostname: string) {

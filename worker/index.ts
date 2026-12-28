@@ -183,7 +183,7 @@ async function accounts(c: Context, user: Session, path: string, write: boolean,
     await db.batch([
       sql(
         `INSERT INTO singers(rowid,id,slug,profile,actor,action)
-         VALUES((SELECT max(3,coalesce(max(rowid),0))+1 FROM singers),?,?,?,?,'新增主播')`,
+         VALUES((SELECT max(4,coalesce(max(rowid),0))+1 FROM singers),?,?,?,?,'新增主播')`,
         id,
         id,
         JSON.stringify(profile),

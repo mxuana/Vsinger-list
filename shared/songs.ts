@@ -34,6 +34,40 @@ export function matchesPrice(song: Pricing, filter: string) {
 }
 
 /**
+ * 规范化单曲礼物组合签名，用于精确识别全库通用点歌规则（如林粟月 417/444 首均为心动盲盒+舰长）
+ */
+export function songPriceSignature(song: Pricing): string {
+  const tags = getSongPrices(song);
+  if (!tags.length) return '';
+  return tags.map((tag) => `${tag.type}:${tag.label ?? ''}`).join('|');
+}
+
+/**
+ * 仅当全库无免费曲目、且单一非 SC 规则覆盖 >= 80% 曲目时返回通用签名；
+ * 混合免费与付费的主播返回 null，防止精简模式隐藏普通付费标识造成误导。
+ */
+export function getUniversalGiftSignature(songs: SongItem[]): string | null {
+  if (songs.length < 10) return null;
+  const counts = new Map<string, number>();
+  for (const song of songs) {
+    const tags = getSongPrices(song);
+    if (!tags.length) return null;
+    if (tags.some((t) => t.type === 'sc')) continue;
+    const sig = songPriceSignature(song);
+    counts.set(sig, (counts.get(sig) ?? 0) + 1);
+  }
+  let bestSig: string | null = null;
+  let bestCount = 0;
+  for (const [sig, count] of counts) {
+    if (count > bestCount) {
+      bestSig = sig;
+      bestCount = count;
+    }
+  }
+  return bestSig && bestCount / songs.length >= 0.8 ? bestSig : null;
+}
+
+/**
  * Detect song language automatically for batch imports
  */
 export function detectLang(title: string): 'zh' | 'ja' | 'en' {

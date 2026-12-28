@@ -351,7 +351,7 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
       if (!blob) throw new Error('Empty blob');
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
       setCopiedOk(true);
-      onNotify('图片已复制到剪贴板，可直接粘贴到 B 站动态 / QQ / 微信');
+      onNotify('图片已复制到剪贴板，可直接粘贴到抖音 / B 站 / QQ / 微信');
       window.setTimeout(() => setCopiedOk(false), 2000);
     } catch (err) {
       console.error(err);

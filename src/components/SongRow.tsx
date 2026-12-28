@@ -1,10 +1,77 @@
 import React, { type CSSProperties } from 'react';
-import { Check, Star } from 'lucide-react';
+import { Star } from 'lucide-react';
 import { SongItem } from '../types';
-import { SongBadges } from './BiliBadge';
+import { BILI_BADGE_META, SongBadges } from './BiliBadge';
+import { getSongPrices, songPriceSignature } from '../../shared/songs';
+import { findHighlightRanges } from '../../shared/pinyin';
 import { STYLE_DOT_COLOR, getStyleDotColor } from '../../shared/styles';
+import type { SignatureMarkKind } from '../data/presentation';
 
 export { STYLE_DOT_COLOR, getStyleDotColor };
+
+const SignatureMarkIcon: React.FC<{ kind: SignatureMarkKind; color: string }> = ({ kind, color }) => {
+  switch (kind) {
+    case 'paw':
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true" className="mark-pop h-3.5 w-3.5 shrink-0" style={{ color }} fill="currentColor">
+          <ellipse cx="12" cy="15.2" rx="5.2" ry="4.3" />
+          <circle cx="6.2" cy="10.2" r="2.1" />
+          <circle cx="10" cy="7.3" r="2.2" />
+          <circle cx="14.2" cy="7.3" r="2.2" />
+          <circle cx="17.8" cy="10.2" r="2.1" />
+        </svg>
+      );
+    case 'sun':
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true" className="mark-pop h-3.5 w-3.5 shrink-0" style={{ color }} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+          <circle cx="12" cy="12" r="4.2" fill="currentColor" stroke="none" />
+          <path d="M12 2.8v2.4M12 18.8v2.4M4.8 12H2.4M21.6 12h-2.4M6.9 6.9 5.2 5.2M18.8 18.8l-1.7-1.7M17.1 6.9l1.7-1.7M5.2 18.8l1.7-1.7" />
+        </svg>
+      );
+    case 'rain':
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true" className="mark-pop h-3.5 w-3.5 shrink-0" style={{ color }} fill="currentColor">
+          <path d="M12 3.2C9.2 7.5 6.4 10.9 6.4 14.3a5.6 5.6 0 1 0 11.2 0c0-3.4-2.8-6.8-5.6-11.1Z" />
+        </svg>
+      );
+    case 'moon':
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true" className="mark-pop h-3.5 w-3.5 shrink-0" style={{ color }} fill="currentColor">
+          <path d="M19.2 14.7A7.4 7.4 0 0 1 9.3 4.8a7.6 7.6 0 1 0 9.9 9.9Z" />
+        </svg>
+      );
+    default:
+      return (
+        <svg viewBox="0 0 24 24" aria-hidden="true" className="mark-pop h-3.5 w-3.5 shrink-0" style={{ color }} fill="currentColor">
+          <path d="M10 17.5a3 3 0 1 1-2-2.83V6.8l10-2.1v8.8a3 3 0 1 1-2-2.83V7.3l-6 1.26v8.94Z" />
+        </svg>
+      );
+  }
+};
+
+function renderHighlighted(text: string, query: string, accentSoft: string) {
+  if (!query) return text;
+  const ranges = findHighlightRanges(text, query);
+  if (!ranges.length) return text;
+  const out: React.ReactNode[] = [];
+  let cursor = 0;
+  for (let i = 0; i < ranges.length; i++) {
+    const [start, end] = ranges[i];
+    if (start > cursor) out.push(text.slice(cursor, start));
+    out.push(
+      <mark
+        key={i}
+        className="rounded-[4px] px-[1.5px] text-inherit"
+        style={{ backgroundColor: accentSoft }}
+      >
+        {text.slice(start, end)}
+      </mark>
+    );
+    cursor = end;
+  }
+  if (cursor < text.length) out.push(text.slice(cursor));
+  return out;
+}
 
 interface SongRowProps {
   song: SongItem;
@@ -12,39 +79,71 @@ interface SongRowProps {
   accentSoft: string;
   artistTint: string;
   isHighlighted: boolean;
-  isCopied: boolean;
-  onSelect: (song: SongItem) => void;
+  isLastCopied: boolean;
+  markKind?: SignatureMarkKind;
+  highlightQuery?: string;
+  hideGiftIcons?: boolean;
+  universalGiftSignature?: string | null;
+  onSelect: (song: SongItem, event: React.MouseEvent<HTMLButtonElement>) => void;
 }
 
 /**
  * 统一轻量原生按钮曲目行：
- * - Hover 高亮完全交给纯 CSS ::before，鼠标快速扫过千首曲库 0 次 React 重渲染
- * - 复制反馈采用绝对定位覆盖，不改变徽章宽度、不引起歌名重新换行或 Grid 跳动
+ * - Hover 高亮由共享玻璃琴键光斑（桌面）或纯 CSS 按下态（触控）承接，零列表级 React 重渲染
+ * - 复制成功后行首留下唯一的主播「余韵印记」（小太阳 / 梅雨滴 / 新月 / 小猫爪），右侧徽章始终清晰不被遮挡
+ * - 支持水彩搜歌静态高亮（兼容中文原文与拼音首字母）
  */
 export const SongRow: React.FC<SongRowProps> = React.memo(
-  ({ song, accent, accentSoft, artistTint, isHighlighted, isCopied, onSelect }) => {
+  ({
+    song,
+    accent,
+    accentSoft,
+    artistTint,
+    isHighlighted,
+    isLastCopied,
+    markKind = 'note',
+    highlightQuery = '',
+    hideGiftIcons = false,
+    universalGiftSignature = null,
+    onSelect,
+  }) => {
     const dotColor = getStyleDotColor(song.style, accent);
+    const prices = getSongPrices(song);
+    const isUniversalGift =
+      hideGiftIcons &&
+      Boolean(universalGiftSignature) &&
+      songPriceSignature(song) === universalGiftSignature;
+    const showPlainPrices = hideGiftIcons && !isUniversalGift && prices.length > 0;
+    const showIconPrices = !hideGiftIcons && prices.length > 0;
+    const hasRightBadges = Boolean(song.isFeatured || song.isNew || showPlainPrices || showIconPrices);
 
     return (
       <button
         data-song-id={song.id}
         data-highlighted={isHighlighted ? 'true' : undefined}
+        data-last-copied={isLastCopied ? 'true' : undefined}
         type="button"
-        onClick={() => onSelect(song)}
-        className="song-cell-opt song-row group flex min-h-[40px] w-full cursor-pointer items-center justify-between rounded-xl px-2.5 py-1 text-left outline-none select-none"
+        onClick={(e) => onSelect(song, e)}
+        className="song-cell-opt song-row group relative flex min-h-[40px] w-full cursor-pointer items-center justify-between overflow-hidden rounded-xl px-2.5 py-1 text-left outline-none select-none"
         style={{ '--row-soft': accentSoft } as CSSProperties}
       >
-        {/* Left: Style Dot + Title + Artist */}
+        {/* Left: Style Dot (or unique 余韵印记 after copy) + Title + Artist */}
         <div className="relative z-10 flex min-w-0 flex-1 items-center gap-2 pr-1.5">
-          <span
-            aria-hidden="true"
-            className="song-row-dot h-[5px] w-[5px] shrink-0 rounded-full opacity-50 transition-opacity duration-150"
-            style={{ backgroundColor: dotColor }}
-          />
+          <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+            {isLastCopied ? (
+              <SignatureMarkIcon kind={markKind} color={accent} />
+            ) : (
+              <span
+                aria-hidden="true"
+                className="song-row-dot h-[5px] w-[5px] rounded-full opacity-55 transition-opacity duration-150"
+                style={{ backgroundColor: dotColor }}
+              />
+            )}
+          </span>
 
           <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5">
             <span className="song-row-title wrap-anywhere text-[15px] font-medium tracking-[0.01em] text-[var(--text-primary)] transition-colors duration-150">
-              {song.title}
+              {renderHighlighted(song.title, highlightQuery, accentSoft)}
             </span>
 
             {song.artist && (
@@ -52,15 +151,15 @@ export const SongRow: React.FC<SongRowProps> = React.memo(
                 className="min-w-0 wrap-anywhere text-[12px] font-normal"
                 style={{ color: artistTint }}
               >
-                {song.artist}
+                {renderHighlighted(song.artist, highlightQuery, accentSoft)}
               </span>
             )}
           </div>
         </div>
 
-        {/* Right: Stable badge slot; copied pill overlays without altering layout width */}
-        <div className="relative z-10 flex max-w-[46%] shrink-0 flex-wrap items-center justify-end gap-1">
-          <span className={`inline-flex flex-wrap items-center justify-end gap-1 transition-opacity duration-150 ${isCopied ? 'opacity-0' : 'opacity-100'}`}>
+        {/* Right: Always-readable badges (never obscured by copy feedback) */}
+        {hasRightBadges && (
+          <div className="relative z-10 flex max-w-[46%] shrink-0 flex-wrap items-center justify-end gap-1">
             {song.isFeatured && (
               <span
                 className="inline-flex items-center gap-0.5 rounded-full bg-[#FFF4E0] px-1.5 py-[2px] text-[10px] font-semibold tracking-wide text-[#B4690E] ring-1 ring-[#E9B949]/35"
@@ -81,19 +180,27 @@ export const SongRow: React.FC<SongRowProps> = React.memo(
               </span>
             )}
 
-            <SongBadges song={song} />
-          </span>
+            {showIconPrices && <SongBadges song={song} />}
 
-          {isCopied && (
-            <span
-              className="check-pop pointer-events-none absolute right-0 inline-flex items-center gap-1 rounded-full bg-white/95 px-2 py-[2px] text-[11px] font-medium whitespace-nowrap shadow-xs ring-1 ring-black/6"
-              style={{ color: accent }}
-            >
-              <Check className="h-3 w-3 stroke-[2.5]" />
-              <span>已复制</span>
-            </span>
-          )}
-        </div>
+            {showPlainPrices &&
+              prices.map((tag) => {
+                const meta = BILI_BADGE_META[tag.type];
+                const text = tag.label || meta.name;
+                return (
+                  <span
+                    key={tag.type}
+                    className="font-mono-num inline-flex items-center rounded-md px-1.5 py-[1px] text-[10.5px] font-medium whitespace-nowrap"
+                    style={{
+                      color: meta.color,
+                      backgroundColor: meta.bgTint,
+                    }}
+                  >
+                    {text}
+                  </span>
+                );
+              })}
+          </div>
+        )}
       </button>
     );
   }

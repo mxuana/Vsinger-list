@@ -68,6 +68,7 @@ export interface SingerProfile {
   copyPrefix: string;
   wishEnabled?: boolean;
   wishNote?: string;
+  hideGiftIconsByDefault?: boolean;
   theme: SingerTheme;
   songs: SongItem[];
 }

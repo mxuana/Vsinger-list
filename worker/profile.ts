@@ -136,6 +136,7 @@ export function normalize(input: SingerProfile, id: string) {
     announcement: field(input.announcement, 2000),
     copyPrefix: field(input.copyPrefix, 100),
     wishEnabled: input.wishEnabled === true || undefined,
+    hideGiftIconsByDefault: input.hideGiftIconsByDefault === true || undefined,
     wishNote: (() => {
       if (input.wishNote === undefined) return undefined;
       const v = field(input.wishNote, 160).trim();

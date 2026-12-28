@@ -1,12 +1,27 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useMotionValue, useSpring, useTransform } from 'framer-motion';
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowUpRight, Check, Copy, Pause, Play } from 'lucide-react';
+import { copyToClipboard } from '../../shared/clipboard';
 import { DossierCard } from './DossierCard';
 import { SingerProfile } from '../types';
+import type { SingerHeroMedia, SingerPresentation } from '../data/presentation';
+
+function getSpaceCtaLabel(spaceUrl: string): string {
+  const lower = spaceUrl.toLowerCase();
+  if (lower.includes('space.bilibili.com')) return 'B站主页';
+  if (lower.includes('live.bilibili.com')) return 'B站直播间';
+  if (lower.includes('douyin.com') || lower.includes('iesdouyin.com')) return '抖音主页';
+  if (lower.includes('weibo.com')) return '微博主页';
+  if (lower.includes('music.163.com')) return '网易云主页';
+  return '歌手主页';
+}
 
 interface DaylightVinylHeroProps {
   singer: SingerProfile;
   topBar: React.ReactNode;
+  presentation?: SingerPresentation;
+  reducedMotion?: boolean;
+  pauseMedia?: boolean;
 }
 
 function hexToRgb(hex: string): [number, number, number] {
@@ -381,10 +396,318 @@ const MicroEqualizer: React.FC<{ active: boolean; color: string }> = ({ active, 
  * - Curved SVG inner-ring micro-engraving
  * - Top-left window light refraction & iridescent light spill down into the notice glass
  */
-export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({ singer, topBar }) => {
+/**
+ * 双体混排唱片签名艺术标题（仅当歌手名与专属样式匹配时启用，改名后自动回退常规标题）
+ */
+const SakuraSignatureTitle: React.FC<{
+  text: string;
+  singerId: string;
+  fontFamily?: string;
+}> = ({ text, singerId, fontFamily }) => {
+  const dotIdx = text.indexOf('.');
+  if (dotIdx <= 0 || dotIdx >= text.length - 1) {
+    return <KineticTitle text={text} singerId={singerId} />;
+  }
+  const latinPrefix = text.slice(0, dotIdx);
+  const cjkMain = text.slice(dotIdx + 1);
+
+  return (
+    <AnimatePresence mode="wait">
+      <motion.h1
+        key={`art-${singerId}-${text}`}
+        aria-label={text}
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: -8 }}
+        transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+        className="inline-flex flex-wrap items-baseline justify-center leading-[1.08] sm:justify-start"
+      >
+        <span
+          className="font-editorial italic"
+          style={{
+            fontSize: 'clamp(28px, 4.4vw, 44px)',
+            fontWeight: 400,
+            color: '#73576E',
+            letterSpacing: '0.01em',
+          }}
+        >
+          {latinPrefix}
+        </span>
+        <span
+          aria-hidden="true"
+          className="mx-1.5 inline-block h-[7px] w-[7px] translate-y-[-2px] rounded-full sm:h-[8px] sm:w-[8px]"
+          style={{
+            background: 'linear-gradient(135deg, #F089AF 0%, #C84D7B 100%)',
+            boxShadow: '0 0 10px rgba(200, 77, 123, 0.36)',
+          }}
+        />
+        <span
+          className="bg-clip-text text-transparent"
+          style={{
+            fontFamily: fontFamily || "'ZCOOL KuaiLe', 'LXGW WenKai TC', sans-serif",
+            fontSize: 'clamp(42px, 6.2vw, 62px)',
+            fontWeight: 400,
+            letterSpacing: '0.04em',
+            backgroundImage: 'linear-gradient(132deg, #4E3152 0%, #994670 54%, #D26692 100%)',
+            filter: 'drop-shadow(0 6px 16px rgba(196, 88, 134, 0.18))',
+          }}
+        >
+          {cjkMain}
+        </span>
+      </motion.h1>
+    </AnimatePresence>
+  );
+};
+
+const CatPawIcon: React.FC<{ className?: string }> = ({ className = 'h-3 w-3' }) => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" className={className} fill="currentColor">
+    <ellipse cx="12" cy="15.2" rx="5.2" ry="4.3" />
+    <circle cx="6.2" cy="10.2" r="2.1" />
+    <circle cx="10" cy="7.3" r="2.2" />
+    <circle cx="14.2" cy="7.3" r="2.2" />
+    <circle cx="17.8" cy="10.2" r="2.1" />
+  </svg>
+);
+
+const CatHeadIcon: React.FC<{ className?: string }> = ({ className = 'h-3.5 w-3.5' }) => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" className={className} fill="currentColor">
+    <path d="M4.8 9.2 6.2 4.3c.2-.6 1-.8 1.5-.3l3 2.8c.8-.2 1.8-.2 2.6 0l3-2.8c.5-.5 1.3-.3 1.5.3l1.4 4.9c.7 1.1 1.1 2.4 1.1 3.7 0 4.1-3.7 7.1-8.3 7.1s-8.3-3-8.3-7.1c0-1.3.4-2.6 1.1-3.7Z" />
+  </svg>
+);
+
+/**
+ * 16:9 动态像素唱片封套 + 右侧微露旋转珍珠虹彩光盘
+ * - 海报首帧秒出，视频加载完成后平滑淡入
+ * - 离屏 / 切后台 / 弹窗打开自动暂停；用户手动暂停后不擅自恢复
+ * - 减弱动效或省流量模式下保持静态高清海报
+ */
+const HeroMediaSleeve: React.FC<{
+  media: SingerHeroMedia;
+  singer: SingerProfile;
+  engravingText: string;
+  reducedMotion: boolean;
+  externalPaused: boolean;
+}> = ({ media, singer, engravingText, reducedMotion, externalPaused }) => {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [inView, setInView] = useState(true);
+  const [tabVisible, setTabVisible] = useState(
+    () => typeof document === 'undefined' || document.visibilityState !== 'hidden'
+  );
+  const [videoReady, setVideoReady] = useState(false);
+  const [userPaused, setUserPaused] = useState(false);
+  const [actuallyPlaying, setActuallyPlaying] = useState(false);
+
+  const saveData =
+    typeof navigator !== 'undefined' &&
+    Boolean((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData);
+  const allowVideo = !reducedMotion && !saveData;
+  const shouldPlay = allowVideo && inView && tabVisible && !externalPaused && !userPaused;
+
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        setInView(Boolean(entries[0]?.isIntersecting));
+      },
+      { threshold: 0.12 }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const onVis = () => setTabVisible(document.visibilityState !== 'hidden');
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, []);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v || !allowVideo) return;
+    if (shouldPlay) {
+      const p = v.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => setActuallyPlaying(false));
+      }
+    } else {
+      v.pause();
+    }
+  }, [shouldPlay, allowVideo]);
+
+  return (
+    <div
+      ref={wrapRef}
+      className="relative flex w-full max-w-[360px] shrink-0 items-center justify-center sm:w-[444px] sm:max-w-none sm:pr-10 lg:w-[476px]"
+    >
+      {/* Subtle twilight-sakura halo behind the sleeve */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -inset-x-5 -top-4 -bottom-8 rounded-[32px] opacity-75 blur-3xl"
+        style={{
+          background:
+            'radial-gradient(ellipse at 65% 45%, rgba(132, 136, 206, 0.24) 0%, rgba(235, 166, 198, 0.26) 48%, transparent 78%)',
+        }}
+      />
+
+      {/* Exposed Spinning Iridescent Pearl Disc peeking ~48px from the right edge of the sleeve (desktop) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/2 right-0 hidden h-[218px] w-[218px] -translate-y-1/2 rounded-full sm:block lg:h-[234px] lg:w-[234px]"
+        style={{
+          boxShadow:
+            '0 18px 42px rgba(102, 74, 114, 0.16), inset 0 0 0 1.5px rgba(255, 255, 255, 0.96)',
+        }}
+      >
+        <div
+          className={reducedMotion ? 'absolute inset-0 rounded-full' : 'cd-spin absolute inset-0 rounded-full'}
+          style={{
+            animationPlayState: inView && tabVisible && !externalPaused ? 'running' : 'paused',
+            background:
+              singer.theme.discGradient ||
+              'conic-gradient(from 18deg, rgba(255,255,255,0.96) 0deg, rgba(255,214,228,0.94) 72deg, rgba(226,216,252,0.94) 152deg, rgba(255,238,218,0.94) 232deg, rgba(208,236,248,0.92) 304deg, rgba(255,255,255,0.96) 360deg)',
+          }}
+        />
+        <div
+          className="absolute inset-[6px] rounded-full opacity-55"
+          style={{
+            backgroundImage:
+              'repeating-radial-gradient(circle at center, transparent 0px, transparent 3px, rgba(255,255,255,0.72) 3.5px, rgba(112,96,142,0.12) 4.5px)',
+          }}
+        />
+        <svg
+          viewBox="0 0 260 260"
+          className={reducedMotion ? 'absolute inset-0 h-full w-full opacity-45' : 'cd-spin absolute inset-0 h-full w-full opacity-45'}
+          style={{
+            animationDuration: '18s',
+            animationPlayState: inView && tabVisible && !externalPaused ? 'running' : 'paused',
+          }}
+        >
+          <defs>
+            <path
+              id={`sleeve-ring-${singer.id}`}
+              d="M 130, 130 m -106, 0 a 106,106 0 1,1 212,0 a 106,106 0 1,1 -212,0"
+            />
+          </defs>
+          <text fill="#5E4F69" fontSize="7.2" letterSpacing="3.2" fontFamily="Inter, sans-serif">
+            <textPath href={`#sleeve-ring-${singer.id}`} startOffset="0%">
+              {engravingText.repeat(2)}
+            </textPath>
+          </text>
+        </svg>
+        <div className="absolute top-1/2 left-1/2 h-11 w-11 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/85 ring-1 ring-black/6" />
+      </div>
+
+      {/* 16:9 Glass-Rimmed Dynamic Record Sleeve */}
+      <div
+        className="relative z-10 aspect-video w-full overflow-hidden rounded-[20px] bg-[#666996]/15 ring-1 ring-white/90"
+        style={{
+          boxShadow:
+            '0 22px 48px rgba(96, 68, 108, 0.18), 0 6px 18px rgba(35, 40, 52, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9)',
+        }}
+      >
+        <img
+          src={media.poster}
+          alt={media.alt}
+          width={media.width}
+          height={media.height}
+          className="h-full w-full object-cover"
+          draggable={false}
+        />
+
+        {allowVideo && (
+          <video
+            ref={videoRef}
+            src={media.src}
+            poster={media.poster}
+            muted
+            loop
+            playsInline
+            autoPlay
+            preload="metadata"
+            aria-label={media.alt}
+            onLoadedData={() => setVideoReady(true)}
+            onPlay={() => {
+              setVideoReady(true);
+              setActuallyPlaying(true);
+            }}
+            onPause={() => setActuallyPlaying(false)}
+            className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-500 ${
+              videoReady ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
+        )}
+
+        {/* Delicate inner glass highlight */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 rounded-[20px]"
+          style={{
+            boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.45)',
+            background:
+              'linear-gradient(145deg, rgba(255,255,255,0.14) 0%, transparent 32%, transparent 82%, rgba(36,28,54,0.12) 100%)',
+          }}
+        />
+
+        {/* Low-key Pause / Play control */}
+        {allowVideo && (
+          <button
+            type="button"
+            onClick={() => {
+              const nextPaused = !userPaused;
+              setUserPaused(nextPaused);
+              const v = videoRef.current;
+              if (!v) return;
+              if (nextPaused) v.pause();
+              else v.play().catch(() => {});
+            }}
+            aria-label={userPaused || !actuallyPlaying ? '播放封面动画' : '暂停封面动画'}
+            title={userPaused ? '播放封面动画' : '暂停封面动画'}
+            className="absolute bottom-2.5 left-2.5 z-20 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-black/28 text-white/92 backdrop-blur-md transition-colors duration-150 hover:bg-black/45 active:scale-95"
+          >
+            {userPaused ? <Play className="h-3.5 w-3.5 translate-x-[0.5px] fill-current" /> : <Pause className="h-3.5 w-3.5 fill-current" />}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({
+  singer,
+  topBar,
+  presentation,
+  reducedMotion = false,
+  pauseMedia = false,
+}) => {
   const heroRef = useRef<HTMLElement | null>(null);
   const [discHovered, setDiscHovered] = useState(false);
   const [radioHovered, setRadioHovered] = useState(false);
+  const [peekPinned, setPeekPinned] = useState(false);
+  const [dossierHovered, setDossierHovered] = useState(false);
+  const [dossierOpen, setDossierOpen] = useState(false);
+  const [uidCopied, setUidCopied] = useState(false);
+  const uidTimerRef = useRef<number | null>(null);
+  const isMascotPeeking = radioHovered || dossierHovered || peekPinned;
+
+  useEffect(() => () => {
+    if (uidTimerRef.current) window.clearTimeout(uidTimerRef.current);
+  }, []);
+
+  // Dynamically load lightweight per-singer subset title font (0 bytes for other singers)
+  useEffect(() => {
+    const href = presentation?.titleFontUrl;
+    if (!href || typeof document === 'undefined') return;
+    if (document.querySelector(`link[data-singer-font="${singer.id}"]`)) return;
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = href;
+    link.setAttribute('data-singer-font', singer.id);
+    document.head.appendChild(link);
+  }, [presentation?.titleFontUrl, singer.id]);
+
+  const hasHeroMedia = Boolean(presentation?.heroMedia);
 
   const mouseX = useMotionValue(0.5);
   const mouseY = useMotionValue(0.5);
@@ -427,8 +750,20 @@ export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({ singer, to
         }}
       />
 
-      {/* Ambient Canvas: Overcast Rain vs Sunlit Caustic */}
-      {singer.theme.ambientEffect === 'rain' ? (
+      {/* Ambient Canvas: calm static wash when heroMedia is active, else Rain / Sunlit Caustic */}
+      {hasHeroMedia ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background: `
+              radial-gradient(ellipse 68% 72% at 14% 22%, ${singer.theme.causticColors[0]}90 0%, transparent 66%),
+              radial-gradient(ellipse 58% 68% at 86% 32%, rgba(146, 152, 214, 0.22) 0%, transparent 64%),
+              radial-gradient(ellipse 64% 60% at 54% 96%, ${singer.theme.causticColors[2]}72 0%, transparent 68%)
+            `,
+          }}
+        />
+      ) : singer.theme.ambientEffect === 'rain' ? (
         <OvercastRainCanvas />
       ) : (
         <SunlitCausticCanvas colors={singer.theme.causticColors} />
@@ -438,39 +773,253 @@ export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({ singer, to
         {/* Top Navigation Row */}
         {topBar}
 
-        {/* Album Stage: Left Editorial Identity + Right Floating Pearl CD with Silver Tonearm */}
-        <div className="mt-6 flex flex-col-reverse items-center justify-between gap-6 sm:mt-8 sm:flex-row sm:items-center sm:gap-12">
-          <div className="w-full text-center sm:w-[54%] sm:text-left">
-            <KineticTitle text={singer.name} singerId={singer.id} />
-
-            <AnimatePresence mode="wait">
-              <motion.p
-                key={`bio-${singer.id}`}
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.32 }}
-                className="mt-3 text-[14.5px] leading-relaxed text-[var(--text-secondary)] sm:text-[15.5px]"
-              >
-                「{singer.bio}」
-              </motion.p>
-            </AnimatePresence>
-
-            <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[12px] text-[var(--text-secondary)] sm:justify-start">
-              <span
-                className="font-mono-num inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium tracking-[0.14em] uppercase"
+        {/* Album Stage: Left Editorial Identity (or Liquid Dewdrop Glass Card) + Right Disc / Sleeve */}
+        <div className="mt-6 flex flex-col-reverse items-center justify-between gap-6 sm:mt-8 sm:flex-row sm:items-center sm:gap-10">
+          {presentation?.glassIdentityCard ? (
+            <div className="relative w-full sm:w-[49%]">
+              {/* Soft sakura + twilight-blue bokeh behind the frosted glass so transparency truly refracts */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -top-7 -left-7 h-40 w-44 rounded-full opacity-80 blur-2xl"
                 style={{
-                  backgroundColor: singer.theme.accentSoft,
-                  color: singer.theme.accent,
+                  background:
+                    'radial-gradient(circle, rgba(255, 174, 208, 0.62) 0%, rgba(255, 214, 228, 0.24) 60%, transparent 78%)',
+                }}
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -right-5 -bottom-6 h-40 w-48 rounded-full opacity-75 blur-2xl"
+                style={{
+                  background:
+                    'radial-gradient(circle, rgba(154, 166, 240, 0.50) 0%, rgba(214, 184, 246, 0.24) 58%, transparent 78%)',
+                }}
+              />
+
+              {/* Tiny refractive dewdrop beads (with subtle glass cat-ear silhouette!) echoing the sea bubbles */}
+              {presentation.catMotifs ? (
+                <svg
+                  viewBox="0 0 42 36"
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -top-3.5 right-7 z-20 h-7 w-8 drop-shadow-[0_4px_10px_rgba(164,96,142,0.22)]"
+                >
+                  <defs>
+                    <radialGradient id="catDewGrad" cx="34%" cy="30%" r="72%">
+                      <stop offset="0%" stopColor="rgba(255,255,255,0.98)" />
+                      <stop offset="52%" stopColor="rgba(255,226,242,0.58)" />
+                      <stop offset="100%" stopColor="rgba(196,178,242,0.34)" />
+                    </radialGradient>
+                  </defs>
+                  <path
+                    d="M8.5 15.5 11.2 6.8c.4-1.2 1.9-1.5 2.7-.5l4.4 4.3c1.8-.4 3.6-.4 5.4 0l4.4-4.3c.8-1 2.3-.7 2.7.5l2.7 8.7c1.4 2 2.1 4.2 2.1 6.5 0 6.8-6.5 11.5-14.6 11.5S6.4 28.8 6.4 22c0-2.3.7-4.5 2.1-6.5Z"
+                    fill="url(#catDewGrad)"
+                    stroke="rgba(255,255,255,0.94)"
+                    strokeWidth="1.4"
+                  />
+                  <ellipse cx="15.5" cy="18.5" rx="3" ry="1.6" transform="rotate(-24 15.5 18.5)" fill="rgba(255,255,255,0.9)" />
+                </svg>
+              ) : (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -top-2.5 right-8 z-20 h-4 w-4 rounded-full"
+                  style={{
+                    background:
+                      'radial-gradient(circle at 32% 30%, rgba(255,255,255,0.96) 0%, rgba(255,232,244,0.42) 48%, rgba(196,178,242,0.22) 100%)',
+                    boxShadow:
+                      'inset 0 1px 2px rgba(255,255,255,0.95), 0 4px 10px rgba(152,96,138,0.16)',
+                    backdropFilter: 'blur(6px)',
+                  }}
+                />
+              )}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-3 right-3.5 z-20 h-2 w-2 rounded-full"
+                style={{
+                  background:
+                    'radial-gradient(circle at 30% 30%, rgba(255,255,255,0.98) 0%, rgba(255,220,238,0.45) 65%, transparent 100%)',
+                  boxShadow: 'inset 0 0.5px 1px rgba(255,255,255,0.95), 0 2px 6px rgba(152,96,138,0.14)',
+                }}
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -bottom-2 left-8 z-20 h-2.5 w-2.5 rounded-full"
+                style={{
+                  background:
+                    'radial-gradient(circle at 32% 30%, rgba(255,255,255,0.95) 0%, rgba(210,224,255,0.45) 62%, transparent 100%)',
+                  boxShadow: 'inset 0 0.5px 1.5px rgba(255,255,255,0.95), 0 3px 8px rgba(124,114,176,0.16)',
+                }}
+              />
+
+              {/* Liquid Dewdrop Frosted-Glass Calling Card */}
+              <div
+                className="relative z-10 overflow-hidden rounded-[30px] px-6 py-5 text-center sm:px-7 sm:py-6 sm:text-left"
+                style={{
+                  background:
+                    'linear-gradient(140deg, rgba(255, 255, 255, 0.64) 0%, rgba(255, 245, 250, 0.36) 52%, rgba(238, 236, 255, 0.30) 100%)',
+                  backdropFilter: 'blur(22px) saturate(165%)',
+                  WebkitBackdropFilter: 'blur(22px) saturate(165%)',
+                  boxShadow:
+                    '0 20px 48px rgba(162, 98, 138, 0.13), 0 4px 14px rgba(124, 114, 176, 0.08), inset 0 1.5px 1.5px rgba(255, 255, 255, 0.96), inset 1.5px 0 2px rgba(255, 255, 255, 0.72), inset 0 -10px 22px rgba(234, 166, 200, 0.14), inset -1.5px -1.5px 4px rgba(186, 178, 236, 0.22)',
                 }}
               >
-                {singer.songs.length} SONGS · REPERTOIRE
-              </span>
-              <span className="text-[12.5px]">{singer.subtitle}</span>
-            </div>
-          </div>
+                {/* Curved liquid-meniscus top-left specular sheen */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -top-12 -left-10 h-32 w-64 -rotate-12 rounded-full opacity-75 blur-xl"
+                  style={{
+                    background:
+                      'radial-gradient(ellipse at center, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.25) 55%, transparent 78%)',
+                  }}
+                />
+                {/* Crisp hairline glass rim sheen along upper edge */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-6 top-0 h-[1.5px] rounded-full opacity-90"
+                  style={{
+                    background:
+                      'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.98) 28%, rgba(255,255,255,0.65) 72%, transparent 100%)',
+                  }}
+                />
+                {/* Subtle bottom-right pearlescent caustic reflection */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -right-10 -bottom-10 h-28 w-44 rounded-full opacity-60 blur-xl"
+                  style={{
+                    background:
+                      'radial-gradient(ellipse at center, rgba(255, 255, 255, 0.85) 0%, rgba(206, 212, 255, 0.32) 55%, transparent 78%)',
+                  }}
+                />
 
-          {/* Right: Pearl CD Disc + Curved Micro-Engraving + Ultra-Fine Silver Tonearm */}
+                {/* Delicate etched sakura cat-pawprint trail inside the frosted glass */}
+                {presentation.catMotifs && (
+                  <svg
+                    viewBox="0 0 140 96"
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-3 bottom-2 z-0 h-20 w-28 opacity-[0.14]"
+                    style={{ color: singer.theme.accent }}
+                  >
+                    <g transform="translate(10 56) rotate(-22) scale(0.76)">
+                      <ellipse cx="14" cy="18" rx="9" ry="7.4" fill="currentColor" />
+                      <circle cx="5" cy="9" r="3.4" fill="currentColor" />
+                      <circle cx="11.5" cy="5.5" r="3.5" fill="currentColor" />
+                      <circle cx="18.5" cy="6.2" r="3.4" fill="currentColor" />
+                      <circle cx="24" cy="11" r="3.1" fill="currentColor" />
+                    </g>
+                    <g transform="translate(54 34) rotate(-8) scale(0.86)">
+                      <ellipse cx="14" cy="18" rx="9" ry="7.4" fill="currentColor" />
+                      <circle cx="5" cy="9" r="3.4" fill="currentColor" />
+                      <circle cx="11.5" cy="5.5" r="3.5" fill="currentColor" />
+                      <circle cx="18.5" cy="6.2" r="3.4" fill="currentColor" />
+                      <circle cx="24" cy="11" r="3.1" fill="currentColor" />
+                    </g>
+                    <g transform="translate(96 10) rotate(14) scale(0.68)">
+                      <ellipse cx="14" cy="18" rx="9" ry="7.4" fill="currentColor" />
+                      <circle cx="5" cy="9" r="3.4" fill="currentColor" />
+                      <circle cx="11.5" cy="5.5" r="3.5" fill="currentColor" />
+                      <circle cx="18.5" cy="6.2" r="3.4" fill="currentColor" />
+                      <circle cx="24" cy="11" r="3.1" fill="currentColor" />
+                    </g>
+                  </svg>
+                )}
+
+                <div className="relative z-10">
+                  <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-white/60 px-2.5 py-0.5 text-[10.5px] font-medium tracking-[0.14em] text-[#8E5B78] uppercase ring-1 ring-white/80">
+                    {presentation.catMotifs ? (
+                      <CatHeadIcon className="h-3 w-3 text-[#D25B88]" />
+                    ) : (
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: singer.theme.accent }}
+                      />
+                    )}
+                    <span>PERSONAL CARD · DOUYIN</span>
+                  </div>
+
+                  <div>
+                    <SakuraSignatureTitle
+                      text={singer.name}
+                      singerId={singer.id}
+                      fontFamily={presentation.titleFontFamily}
+                    />
+                  </div>
+
+                  <AnimatePresence mode="wait">
+                    <motion.p
+                      key={`bio-${singer.id}`}
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -6 }}
+                      transition={{ duration: 0.32 }}
+                      className="mt-2.5 text-[14px] leading-relaxed text-[#524354] sm:text-[15px]"
+                    >
+                      「{singer.bio}」
+                    </motion.p>
+                  </AnimatePresence>
+
+                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-[12px] text-[#665568] sm:justify-start">
+                    <span
+                      className="font-mono-num inline-flex items-center gap-1.5 rounded-full bg-white/70 px-3 py-1 text-[11px] font-medium tracking-[0.12em] uppercase ring-1 ring-white/85"
+                      style={{ color: singer.theme.accent }}
+                    >
+                      {presentation.catMotifs && <CatPawIcon className="h-3 w-3 opacity-85" />}
+                      <span>{singer.songs.length} SONGS · REPERTOIRE</span>
+                    </span>
+                    <span className="inline-flex items-center rounded-full bg-white/48 px-3 py-1 text-[12px] text-[#5B4B5D] ring-1 ring-white/75">
+                      {singer.subtitle}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className={`w-full text-center sm:text-left ${hasHeroMedia ? 'sm:w-[48%]' : 'sm:w-[54%]'}`}>
+              {presentation?.titleStyle === 'sakura-signature' ? (
+                <SakuraSignatureTitle
+                  text={singer.name}
+                  singerId={singer.id}
+                  fontFamily={presentation.titleFontFamily}
+                />
+              ) : (
+                <KineticTitle text={singer.name} singerId={singer.id} />
+              )}
+
+              <AnimatePresence mode="wait">
+                <motion.p
+                  key={`bio-${singer.id}`}
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.32 }}
+                  className="mt-3 text-[14.5px] leading-relaxed text-[var(--text-secondary)] sm:text-[15.5px]"
+                >
+                  「{singer.bio}」
+                </motion.p>
+              </AnimatePresence>
+
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[12px] text-[var(--text-secondary)] sm:justify-start">
+                <span
+                  className="font-mono-num inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium tracking-[0.14em] uppercase"
+                  style={{
+                    backgroundColor: singer.theme.accentSoft,
+                    color: singer.theme.accent,
+                  }}
+                >
+                  {singer.songs.length} SONGS · REPERTOIRE
+                </span>
+                <span className="text-[12.5px]">{singer.subtitle}</span>
+              </div>
+            </div>
+          )}
+
+          {/* Right: Dynamic Record Sleeve (when heroMedia is present) or Pearl CD Disc */}
+          {presentation?.heroMedia ? (
+            <HeroMediaSleeve
+              media={presentation.heroMedia}
+              singer={singer}
+              engravingText={engravingText}
+              reducedMotion={reducedMotion}
+              externalPaused={pauseMedia || dossierOpen}
+            />
+          ) : (
           <div
             className="relative flex shrink-0 items-center justify-center sm:pr-6"
             style={{ perspective: 900 }}
@@ -540,7 +1089,7 @@ export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({ singer, to
                   viewBox="0 0 260 260"
                   aria-hidden="true"
                   className="cd-spin pointer-events-none absolute inset-0 h-full w-full opacity-45"
-                  style={{ animationDuration: '52s' }}
+                  style={{ animationDuration: '20s' }}
                 >
                   <defs>
                     <path
@@ -662,6 +1211,7 @@ export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({ singer, to
               </motion.div>
             </AnimatePresence>
           </div>
+          )}
         </div>
 
         {/* Integrated Frosted Warm-Glass Radio Strip (fused into the Hero stage, no separate box card!) */}
@@ -674,19 +1224,44 @@ export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({ singer, to
             transition={{ duration: 0.35 }}
             onPointerEnter={() => setRadioHovered(true)}
             onPointerLeave={() => setRadioHovered(false)}
-            className="mt-7 flex flex-col justify-between gap-3 rounded-2xl px-4 py-3 backdrop-blur-md transition-shadow duration-300 sm:flex-row sm:items-center sm:px-5"
+            className={`relative ${presentation?.mascot ? 'mt-10 sm:mt-11' : 'mt-7'} flex flex-col justify-between gap-3 rounded-2xl px-4 py-3 backdrop-blur-md transition-shadow duration-300 sm:flex-row sm:items-center sm:px-5`}
             style={{
               background: 'rgba(255, 255, 255, 0.56)',
               boxShadow:
                 '0 10px 32px rgba(98, 127, 206, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.85)',
             }}
           >
-            <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3">
+            {/* Interactive peek-a-boo standing-art bust: rests with cat ears peeking, springs up to reveal smiling face on hover/tap */}
+            {presentation?.mascot && (
+              <div
+                aria-hidden="true"
+                onClick={() => setPeekPinned((v) => !v)}
+                className="absolute bottom-[calc(100%-2px)] right-4 z-20 flex h-[92px] w-[98px] cursor-pointer items-end justify-center overflow-hidden select-none sm:right-auto sm:left-6 sm:h-[104px] sm:w-[114px]"
+              >
+                <img
+                  src={presentation.mascot.src}
+                  alt=""
+                  draggable={false}
+                  className="w-full origin-bottom object-contain drop-shadow-[0_6px_12px_rgba(164,96,138,0.16)]"
+                  style={{
+                    transform: isMascotPeeking ? 'translateY(14px)' : 'translateY(62px)',
+                    transition: reducedMotion
+                      ? 'none'
+                      : 'transform 340ms cubic-bezier(0.34, 1.56, 0.64, 1)',
+                  }}
+                />
+              </div>
+            )}
+
+            <div className="relative z-10 flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3">
               <div className="flex shrink-0 items-center gap-2 rounded-full bg-white/85 px-3 py-1 shadow-[0_2px_8px_rgba(35,40,52,0.04)]">
                 <MicroEqualizer
                   active={radioHovered || discHovered}
                   color={singer.theme.eqColor || '#FB7299'}
                 />
+                {presentation?.catMotifs && (
+                  <CatPawIcon className="h-3 w-3 text-[#D8648E] opacity-80" />
+                )}
                 <span className="text-[12px] font-medium text-[#343846]">
                   {singer.radioLabel}
                 </span>
@@ -696,23 +1271,69 @@ export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({ singer, to
               </p>
             </div>
 
-            <div className={singer.dossier ? 'flex shrink-0 flex-wrap items-center gap-2 sm:max-lg:flex-col' : 'contents'}>
-              {singer.dossier && <DossierCard key={singer.id} singer={singer} dossier={singer.dossier} />}
-              <motion.a
-                href={singer.spaceUrl}
-                target="_blank"
-                rel="noreferrer"
-                whileHover={{ scale: 1.025 }}
-                whileTap={{ scale: 0.96 }}
-                className="inline-flex shrink-0 items-center justify-center gap-1 self-start rounded-full px-4 py-1.5 text-[12px] font-medium text-white shadow-[0_4px_14px_rgba(59,94,145,0.24)] sm:self-auto"
-                style={{
-                  background:
-                    singer.theme.ctaGradient || 'linear-gradient(90deg, #FF76A0 0%, #FB7299 100%)',
-                }}
-              >
-                <span>{singer.spaceUrl.startsWith('https://space.bilibili.com/') ? 'B站主页' : 'B站直播间'}</span>
-                <ArrowUpRight className="h-3.5 w-3.5" />
-              </motion.a>
+            <div className={singer.dossier ? 'relative z-10 flex shrink-0 flex-wrap items-center gap-2 sm:max-lg:flex-col' : 'contents'}>
+              {singer.dossier && (
+                <DossierCard
+                  key={singer.id}
+                  singer={singer}
+                  dossier={singer.dossier}
+                  standingArt={presentation?.standingArt}
+                  catMotifs={presentation?.catMotifs}
+                  onOpenChange={setDossierOpen}
+                  onTriggerHoverChange={setDossierHovered}
+                />
+              )}
+              {singer.spaceUrl ? (
+                <motion.a
+                  href={singer.spaceUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  whileHover={{ scale: 1.025 }}
+                  whileTap={{ scale: 0.96 }}
+                  className="inline-flex shrink-0 items-center justify-center gap-1 self-start rounded-full px-4 py-1.5 text-[12px] font-medium text-white shadow-[0_4px_14px_rgba(59,94,145,0.24)] sm:self-auto"
+                  style={{
+                    background:
+                      singer.theme.ctaGradient || 'linear-gradient(90deg, #FF76A0 0%, #FB7299 100%)',
+                  }}
+                >
+                  <span>{getSpaceCtaLabel(singer.spaceUrl)}</span>
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </motion.a>
+              ) : singer.uid ? (
+                <motion.button
+                  type="button"
+                  whileHover={{ scale: 1.025 }}
+                  whileTap={{ scale: 0.96 }}
+                  onClick={async () => {
+                    const ok = await copyToClipboard(singer.uid);
+                    if (ok) {
+                      setUidCopied(true);
+                      if (uidTimerRef.current) window.clearTimeout(uidTimerRef.current);
+                      uidTimerRef.current = window.setTimeout(() => setUidCopied(false), 2000);
+                    }
+                  }}
+                  className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 self-start rounded-full px-4 py-1.5 text-[12px] font-medium text-white shadow-[0_4px_14px_rgba(59,94,145,0.24)] sm:self-auto"
+                  style={{
+                    background:
+                      singer.theme.ctaGradient || 'linear-gradient(90deg, #FF76A0 0%, #FB7299 100%)',
+                  }}
+                >
+                  {uidCopied ? (
+                    <>
+                      <Check className="check-pop h-3.5 w-3.5" />
+                      <span>已复制 {singer.uid}</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>
+                        {`${singer.subtitle}${singer.announcement}`.includes('抖音') ? '抖音号' : '主页号'}{' '}
+                        {singer.uid}
+                      </span>
+                      <Copy className="h-3.5 w-3.5 opacity-90" />
+                    </>
+                  )}
+                </motion.button>
+              ) : null}
             </div>
           </motion.div>
         </AnimatePresence>

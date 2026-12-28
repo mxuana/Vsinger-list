@@ -7,8 +7,8 @@ import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { catalogSQL, accountsSQL } from '../scripts/bootstrap-d1.mjs';
 import { SINGERS } from '../src/data/singers';
 import { normalize, HttpError } from '../worker/profile';
-import { formatSongCommand, getSongPrices, matchesPrice, songBadges, priceFields, previewImport, sortSongsByLength, getEffectiveLength } from '../shared/songs';
-import { matchesPinyinSlots, toPinyinSlots } from '../shared/pinyin';
+import { formatSongCommand, getSongPrices, getUniversalGiftSignature, matchesPrice, songBadges, priceFields, previewImport, sortSongsByLength, getEffectiveLength } from '../shared/songs';
+import { findHighlightRanges, matchesPinyinSlots, toPinyinSlots } from '../shared/pinyin';
 import { hashPassword, randomKey, verifyPassword } from '../worker/security';
 
 const fixture = {
@@ -52,7 +52,7 @@ const query = async (sql: string, instance = mf) => {
   );
 };
 type Credential = { url: string; password: string; id: string };
-let root: Credential, moxy: Credential, koi: Credential, linsuyue: Credential;
+let root: Credential, moxy: Credential, koi: Credential, linsuyue: Credential, tangyu: Credential;
 
 async function client(credential: Credential, url = credential.url, instance = mf) {
   const { origin, pathname } = new URL(url);
@@ -111,7 +111,7 @@ before(async () => {
   assert.ok(seed.split('\n').every((line) => Buffer.byteLength(line) < 100000));
   await query(seed);
   const { credentials, sql } = await accountsSQL();
-  [root, moxy, koi, linsuyue] = credentials;
+  [root, moxy, koi, linsuyue, tangyu] = credentials;
   for (const item of credentials) {
     assert.ok(!sql.includes(item.password));
     assert.ok(!sql.includes(new URL(item.url).pathname.slice(1)));
@@ -205,11 +205,11 @@ test('absent or empty D1 keeps viewer available', async () => {
 });
 
 test('catalog and version are locked to one published host, including conflicting query selectors', async () => {
-  for (const [index, slug] of ['moxy', 'linsang', 'linsuyue'].entries()) {
+  for (const [index, slug] of ['moxy', 'linsang', 'linsuyue', 'tangyu'].entries()) {
     const singer = SINGERS[index];
     const base = 'https://' + slug + '.vsinglist.top/api/';
     const meta = { version: singer.id + '.1', volume: index + 1 };
-    assert.equal(singer.songs.length, [192, 1004, 444][index]);
+    assert.equal(singer.songs.length, [192, 1004, 444, 306][index]);
     for (const suffix of ['', index === 0 ? '?slug=linsang&singer=koi' : '?slug=moxy&singer=moxy']) {
       const result = await mf.dispatchFetch(base + 'catalog' + suffix);
       assert.equal(result.status, 200);
@@ -234,7 +234,9 @@ test('unknown production hosts stay isolated and development routes accept a sin
     ['http://localhost:8787', '?slug=linsang', 'koi', 2],
     ['http://127.0.0.1:8787', '?singer=koi', 'koi', 2],
     ['https://preview.example', '?slug=linsuyue', 'linsuyue', 3],
+    ['https://preview.example', '?slug=tangyu', 'tangyu', 4],
     ['http://linsang.localhost:8787', '?slug=moxy', 'koi', 2],
+    ['http://tangyu.localhost:8787', '?slug=moxy', 'tangyu', 4],
   ] as const) {
     const data = await (await mf.dispatchFetch(base + '/api/catalog' + suffix)).json() as any;
     assert.deepEqual(data.singers.map((s: any) => s.id), [id]);
@@ -289,6 +291,30 @@ test('Crimson Shrine seed preserves song tiers, versions, credentials and host i
   assert.deepEqual(await version('moxy'), before);
 });
 
+test('Sakura Mist seed (tangyu) stays isolated, preserves counts and volume 4', async () => {
+  const delta = await accountsSQL(undefined, 'tangyu');
+  assert.deepEqual(delta.credentials.map((c) => c.id), ['tangyu']);
+  const catalog = catalogSQL('tangyu');
+  assert.doesNotMatch(catalog + delta.sql, /'moxy'|'koi'|'linsuyue'|'root'/);
+  await query(catalog);
+  await query(delta.sql);
+  assert.equal(new URL(tangyu.url).origin, 'https://tangyu.vsinglist.top');
+  await viewer(tangyu.url.replace('tangyu.', 'moxy.'));
+  const c = await client(tangyu);
+  await c.login();
+  const { profile, volume, slug } = (await c.api('me/profile?singerId=moxy')).data;
+  assert.equal(slug, 'tangyu');
+  assert.equal(volume, 4);
+  assert.equal(profile.theme.seasonLabel, '晨曦樱雾 · Sakura Mist');
+  const songs: typeof SINGERS[number]['songs'] = profile.songs;
+  assert.equal(songs.length, 306);
+  assert.deepEqual(sortSongsByLength(songs), songs);
+  assert.deepEqual(
+    ['Emo的歌', '甜甜的歌', '古风', '晚安必点', '热门歌单'].map((st) => songs.filter((s) => s.style === st).length),
+    [133, 83, 29, 31, 30]
+  );
+});
+
 test('only exact hidden paths on the bound host return the editor, including localhost compatibility', async () => {
   for (const path of ['/', '/admin', '/login', '/xxx', '/' + randomKey(), new URL(moxy.url).pathname])
     await viewer(origin + path);
@@ -322,10 +348,19 @@ test('command formatting, featured pinning and Chinese pinyin initials matching 
     { id: '2', title: '牵丝戏', artist: '银临', lang: 'zh' as const, style: '古风', isFeatured: true },
     { id: '3', title: '天后', artist: '陈势安', lang: 'zh' as const, style: '流行' },
   ];
-  const saved = JSON.parse(normalize({ ...SINGERS[0], songs }, 'moxy'));
+  const saved = JSON.parse(normalize({ ...SINGERS[0], songs, hideGiftIconsByDefault: true }, 'moxy'));
   assert.equal(saved.songs[0].id, '2');
   assert.equal(saved.songs[0].isFeatured, true);
   assert.equal(saved.songs[1].isFeatured, undefined);
+  assert.equal(saved.hideGiftIconsByDefault, true);
+  assert.equal(JSON.parse(normalize({ ...SINGERS[0], songs, hideGiftIconsByDefault: false }, 'moxy')).hideGiftIconsByDefault, undefined);
+
+  assert.equal(
+    getUniversalGiftSignature(SINGERS[2].songs),
+    'blindbox_heart:心动盲盒 ×1 或人气票 ×150|captain:舰长'
+  );
+  assert.equal(getUniversalGiftSignature(SINGERS[0].songs), null);
+  assert.equal(getUniversalGiftSignature(SINGERS[3].songs), null);
 
   assert.equal(matchesPinyinSlots(toPinyinSlots('天后'), 'th'), true);
   assert.equal(matchesPinyinSlots(toPinyinSlots('陈势安'), 'csa'), true);
@@ -333,6 +368,11 @@ test('command formatting, featured pinning and Chinese pinyin initials matching 
   assert.equal(matchesPinyinSlots(toPinyinSlots('音乐'), 'yy'), true);
   assert.equal(matchesPinyinSlots(toPinyinSlots('快乐'), 'kl'), true);
   assert.equal(matchesPinyinSlots(toPinyinSlots('天后'), 'zz'), false);
+  assert.deepEqual(findHighlightRanges('起风了', 'qfl'), [[0, 3]]);
+  assert.deepEqual(findHighlightRanges('陈势安', 'csa'), [[0, 3]]);
+  assert.deepEqual(findHighlightRanges('p.s我爱你', 'pswan'), [[0, 1], [2, 6]]);
+  assert.deepEqual(findHighlightRanges('遗失的美好', '美好'), [[3, 5]]);
+  assert.deepEqual(findHighlightRanges('天后', 'zz'), []);
 });
 
 test('viewer supports recent-new notice, pinyin search, artist copy, featured pin and OBS route', newFeaturesUI);
@@ -460,7 +500,7 @@ test('admin publishes full 1004-song catalog, creates singer, resets password, r
   const admin = await client(root);
   await admin.login();
   const a = admin.api;
-  assert.equal((await a('admin/singers')).data.length, 3);
+  assert.equal((await a('admin/singers')).data.length, 4);
   const full = (await a('admin/singers/koi/profile')).data;
   assert.equal(
     (await a('admin/singers/koi/profile', { profile: full.profile, expectedVersion: 1 })).status,
@@ -473,10 +513,10 @@ test('admin publishes full 1004-song catalog, creates singer, resets password, r
   const created = (await c.api('me/profile')).data;
   assert.equal(created.profile.name, '测试新歌手');
   assert.equal(created.slug, newSinger.id);
-  assert.equal(created.volume, 4);
+  assert.equal(created.volume, 5);
   const publicUrl = new URL(newSinger.url).origin + '/api/catalog?slug=moxy';
   assert.deepEqual(await (await mf.dispatchFetch(publicUrl)).json(), {
-    version: newSinger.id + '.1', volume: 4, singers: [created.profile],
+    version: newSinger.id + '.1', volume: 5, singers: [created.profile],
   });
   const reset = (await a(path + 'reset', {})).data;
   assert.equal((await c.api('me/profile')).status, 401);
@@ -557,10 +597,12 @@ test('admin deletes only the named singer atomically, preserves root and cannot 
     assert.equal((await remove(SINGERS[0])).status, 200);
     assert.equal((await admin('admin/singers/koi/profile')).data.volume, 2);
     assert.equal((await admin('admin/singers/linsuyue/profile')).data.volume, 3);
+    assert.equal((await admin('admin/singers/tangyu/profile')).data.volume, 4);
     assert.deepEqual(await (await instance.dispatchFetch('https://linsang.vsinglist.top/api/version')).json(),
       { version: 'koi.1', volume: 2 });
     assert.equal((await instance.dispatchFetch('https://moxy.vsinglist.top/api/catalog?slug=linsang')).status, 404);
-    const lastTwo = await Promise.all(SINGERS.slice(1).map(remove));
+    assert.equal((await remove(SINGERS[1])).status, 200);
+    const lastTwo = await Promise.all(SINGERS.slice(2).map(remove));
     assert.deepEqual(lastTwo.map(r => r.status).sort(), [200, 400]);
     assert.equal(lastTwo.find(r => r.status === 400)!.data.error, '至少保留一位主播');
     assert.equal((await admin('admin/singers')).data.length, 1);
@@ -597,6 +639,13 @@ test('subdomain HTML injects per-singer OpenGraph metadata and escapes HTML safe
     assert.ok(html.includes('og:title" content="林粟月sky · 专属歌单（444 首）"'));
     assert.ok(html.includes('og:image" content="https://linsuyue.vsinglist.top/avatars/linsuyue.jpg"'));
     assert.ok(html.includes('rel="canonical" href="https://linsuyue.vsinglist.top/"'));
+
+    const tangyuRes = await htmlInstance.dispatchFetch('https://tangyu.vsinglist.top/');
+    assert.equal(tangyuRes.status, 200);
+    const tangyuHtml = await tangyuRes.text();
+    assert.ok(tangyuHtml.includes('<title>Ym.土豆 · 专属歌单</title>'));
+    assert.ok(tangyuHtml.includes('og:title" content="Ym.土豆 · 专属歌单（306 首）"'));
+    assert.ok(tangyuHtml.includes('og:image" content="https://tangyu.vsinglist.top/avatars/tangyu.jpg"'));
 
     const unknown = await htmlInstance.dispatchFetch('https://unknown.vsinglist.top/');
     assert.equal(unknown.status, 200);
