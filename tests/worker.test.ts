@@ -209,7 +209,7 @@ test('catalog and version are locked to one published host, including conflictin
     const singer = SINGERS[index];
     const base = 'https://' + slug + '.vsinglist.top/api/';
     const meta = { version: singer.id + '.1', volume: index + 1 };
-    assert.equal(singer.songs.length, [192, 1004, 444, 306][index]);
+    assert.equal(singer.songs.length, [192, 1004, 444, 376][index]);
     for (const suffix of ['', index === 0 ? '?slug=linsang&singer=koi' : '?slug=moxy&singer=moxy']) {
       const result = await mf.dispatchFetch(base + 'catalog' + suffix);
       assert.equal(result.status, 200);
@@ -307,11 +307,11 @@ test('Sakura Mist seed (tangyu) stays isolated, preserves counts and volume 4', 
   assert.equal(volume, 4);
   assert.equal(profile.theme.seasonLabel, '晨曦樱雾 · Sakura Mist');
   const songs: typeof SINGERS[number]['songs'] = profile.songs;
-  assert.equal(songs.length, 306);
+  assert.equal(songs.length, 376);
   assert.deepEqual(sortSongsByLength(songs), songs);
   assert.deepEqual(
     ['Emo的歌', '甜甜的歌', '古风', '晚安必点', '热门歌单'].map((st) => songs.filter((s) => s.style === st).length),
-    [133, 83, 29, 31, 30]
+    [133, 83, 99, 31, 30]
   );
 });
 
@@ -644,7 +644,7 @@ test('subdomain HTML injects per-singer OpenGraph metadata and escapes HTML safe
     assert.equal(tangyuRes.status, 200);
     const tangyuHtml = await tangyuRes.text();
     assert.ok(tangyuHtml.includes('<title>Ym.土豆 · 专属歌单</title>'));
-    assert.ok(tangyuHtml.includes('og:title" content="Ym.土豆 · 专属歌单（306 首）"'));
+    assert.ok(tangyuHtml.includes('og:title" content="Ym.土豆 · 专属歌单（376 首）"'));
     assert.ok(tangyuHtml.includes('og:image" content="https://tangyu.vsinglist.top/avatars/tangyu.jpg"'));
 
     const unknown = await htmlInstance.dispatchFetch('https://unknown.vsinglist.top/');

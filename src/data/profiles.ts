@@ -102,7 +102,7 @@ export const DIRECTORY = [
   { ...PROFILES.moxy, songCount: 192 },
   { ...PROFILES.koi, songCount: 1004 },
   { ...PROFILES.linsuyue, songCount: 444 },
-  { ...PROFILES.tangyu, songCount: 306 },
+  { ...PROFILES.tangyu, songCount: 376 },
 ];
 
 export async function loadFallback(slug: string): Promise<SingerProfile | null> {
