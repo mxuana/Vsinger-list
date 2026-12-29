@@ -1,3 +1,4 @@
+import { safeLoadFonts, throwIfSignalAborted } from './abort';
 import qrcode from 'qrcode-generator';
 import type { BiliBadgeType, SingerProfile, SongItem } from '../src/types';
 import { BILI_BADGE_META } from './badges';
@@ -31,35 +32,32 @@ async function loadImage(src: string) {
   return image;
 }
 
-// Exactly four quiet modules and integer pixels per module at the final resolution.
-async function qrImage(url: string) {
-  const code = qrcode(0, 'M');
-  code.addData(url);
-  code.make();
-  const unit = Math.floor(160 / (code.getModuleCount() + 8));
-  const svg = code.createSvgTag(unit, 4 * unit);
-  return loadImage('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg));
-}
-
 export async function loadSongbookAssets(singer: SingerProfile, url: string, signal: AbortSignal) {
+  throwIfSignalAborted(signal);
+  const qr = qrcode(0, 'M');
+  qr.addData(url);
+  qr.make();
   const icons = new Map<BiliBadgeType, HTMLImageElement>();
   const badges = songBadges(singer.songs).map(async type => {
     const icon = await loadImage(BILI_BADGE_META[type].iconSrc).catch(() => null);
     if (icon) icons.set(type, icon);
   });
   const titles = singer.songs.map(s => s.title + (s.artist ?? '')).join('');
-  const fonts = [
-    document.fonts.load('600 44px "Noto Serif SC"', singer.name + singer.bio + singer.songs.map(s => s.style).join('')),
-    document.fonts.load('500 21px "Noto Sans SC"', titles + singer.announcement),
-    document.fonts.load('500 20px "IBM Plex Mono"', '0123456789 /'),
-  ];
-  const [qr, avatar] = await Promise.all([
-    qrImage(url),
-    loadAvatarBitmap(singer, AbortSignal.any([signal, AbortSignal.timeout(5000)])),
-    Promise.race([Promise.allSettled([...fonts, ...badges]), new Promise(resolve => setTimeout(resolve, 1800))]),
+  const fonts = safeLoadFonts([
+    '600 44px "Noto Serif SC"', '500 21px "Noto Sans SC"', '500 20px "IBM Plex Mono"',
+  ], [singer.name + singer.bio + singer.songs.map(s => s.style).join(''), titles + singer.announcement, '0123456789 /']);
+  const [avatar] = await Promise.all([
+    loadAvatarBitmap(singer, signal),
+    Promise.race([Promise.allSettled([fonts, ...badges]), new Promise(resolve => setTimeout(resolve, 1800))]),
   ]);
-  // Freeze the fallback set in case an icon arrives halfway through a batch.
-  return { qr, avatar, icons: new Map(icons), artistInk: mixHex(singer.theme.artistTint, ink, 0.38) };
+  try {
+    throwIfSignalAborted(signal);
+    // The caller owns the bitmap across pages. Freeze icons for the entire batch.
+    return { qr, avatar, icons: new Map(icons), artistInk: mixHex(singer.theme.artistTint, ink, 0.38) };
+  } catch (error) {
+    avatar?.close();
+    throw error;
+  }
 }
 
 type Assets = Awaited<ReturnType<typeof loadSongbookAssets>>;
@@ -112,7 +110,15 @@ function drawTrack(c: Context, song: SongItem, x: number, y: number, width: numb
   for (const t of tags.slice().reverse()) {
     const icon = assets.icons.get(t.type);
     const meta = BILI_BADGE_META[t.type];
-    if (t.type === 'sc' && t.label) label(t.label.replace(/^SC\s*/i, ''), meta.color, 40);
+    if (t.type === 'sc' && t.label) {
+      const amount = t.label.replace(/^SC\s*/i, '');
+      c.font = (compact ? '500 12px ' : '500 14px ') + sans;
+      const amountWidth = Math.min(c.measureText(amount).width, width * 0.36);
+      c.fillStyle = meta.color;
+      right -= amountWidth;
+      c.fillText(amount, right, baseline, amountWidth);
+      right -= 2;
+    }
     if (icon) {
       right -= iconSize;
       c.drawImage(icon, right, baseline - iconSize / 2, iconSize, iconSize);
@@ -199,25 +205,37 @@ export function drawSongbookPage(canvas: HTMLCanvasElement, options: SongbookOpt
       const top = l.cover + 13;
       line(c, first, margin, top, inner, font, ink);
       line(c, second, margin, top + 21, inner, font, ink);
-      const legendY = page.top - (wide ? 15 : 22);
-      let x = margin;
-      const legend = (text: string, color: string) => {
-        const font = '500 15px ' + sans;
-        line(c, text, x, legendY, right - x, font, color);
-        x += c.measureText(text).width + 16;
-      };
-      if (options.showFeaturedTag && songs.some(s => s.isFeatured)) legend('代表作', '#914C09');
-      if (options.showNewTag && songs.some(s => s.isNew)) legend('新学', '#176B50');
+      const entries: { text: string; color: string; icon?: HTMLImageElement }[] = [];
+      if (options.showFeaturedTag && songs.some(s => s.isFeatured)) entries.push({ text: '代表作', color: '#914C09' });
+      if (options.showNewTag && songs.some(s => s.isNew)) entries.push({ text: '新学', color: '#176B50' });
       for (const type of songBadges(songs)) {
-        if (!options.visibleBadges.has(type)) continue;
-        const icon = assets.icons.get(type);
-        if (icon) {
-          c.drawImage(icon, x, legendY - 9, 18, 18);
-          x += 21;
+        if (options.visibleBadges.has(type)) {
+          entries.push({ text: BILI_BADGE_META[type].name, color: muted, icon: assets.icons.get(type) });
         }
-        legend(BILI_BADGE_META[type].name, muted);
       }
-      legend(options.legendNote, muted);
+      c.font = '500 15px ' + sans;
+      const widths = entries.map(e => c.measureText(e.text).width + (e.icon ? 21 : 0) + 16);
+      const total = widths.reduce((sum, w) => sum + w, 0);
+      const separate = total + c.measureText(options.legendNote).width > inner && !!options.legendNote;
+      const legendY = page.top - (separate ? (wide ? 21 : 36) : (wide ? 15 : 22));
+      const scale = Math.min(1, inner / Math.max(1, total), separate && wide ? 0.76 : 1);
+      c.font = `500 ${15 * scale}px ${sans}`;
+      let x = margin;
+      entries.forEach(({ text, color, icon }, i) => {
+        const end = Math.min(right, x + widths[i] * scale);
+        if (icon && x + 18 * scale <= end) {
+          c.drawImage(icon, x, legendY - 9 * scale, 18 * scale, 18 * scale);
+          x += 21 * scale;
+        }
+        c.fillStyle = color;
+        if (x < end) c.fillText(text, x, legendY, end - x);
+        x = end;
+      });
+      if (options.legendNote) {
+        c.fillStyle = muted;
+        const start = separate ? margin : x;
+        c.fillText(options.legendNote, start, separate ? page.top - (wide ? 7 : 14) : legendY, right - start);
+      }
     }
   } else {
     const mid = page.top / 2;
@@ -258,10 +276,21 @@ export function drawSongbookPage(canvas: HTMLCanvasElement, options: SongbookOpt
   line(c, 'DAYLIGHT RECORD · ' + singer.name, margin, mid - 13, inner - 260, '500 16px ' + sans, muted);
   line(c, `第 ${page.start}–${page.end} 首  /  共 ${songs.length} 首`,
     margin, mid + 14, inner - 260, '500 18px ' + sans, ink);
-  const size = assets.qr.naturalWidth / ratio;
+  // Integer device pixels per module with four quiet modules on each side.
+  const countQr = assets.qr.getModuleCount();
+  const unit = Math.max(1, Math.floor(160 / (countQr + 8))) / ratio;
+  const size = (countQr + 8) * unit;
   c.textAlign = 'right';
   line(c, progress, right - size - 22, mid, 178, '500 26px ' + numerals, ink);
-  c.drawImage(assets.qr, right - size, mid - size / 2, size, size);
+  const top = Math.round((mid - size / 2) * ratio) / ratio;
+  c.fillStyle = '#FFFFFF';
+  c.fillRect(right - size, top, size, size);
+  c.fillStyle = ink;
+  for (let r = 0; r < countQr; r++) {
+    for (let col = 0; col < countQr; col++) {
+      if (assets.qr.isDark(r, col)) c.fillRect(right - size + (col + 4) * unit, top + (r + 4) * unit, unit, unit);
+    }
+  }
 }
 
 export function songbookPng(canvas: HTMLCanvasElement) {

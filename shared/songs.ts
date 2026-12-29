@@ -105,14 +105,35 @@ export function sortSongsByLength(songs: SongItem[]): SongItem[] {
   });
 }
 
+function importFields(line: string) {
+  const preferred = /\t| +[-—–] +/.exec(line);
+  if (preferred) {
+    return [line.slice(0, preferred.index).trim(), line.slice(preferred.index + preferred[0].length).trim()];
+  }
+  // Keep compact English hyphens inside either field, e.g. A-Lin.
+  for (let i = 1; i < line.length - 1; i++) {
+    if (!/[-—–/｜|]/.test(line[i])) continue;
+    if (line[i] === '-' && /[a-z]/i.test(line[i - 1]) && /[a-z]/i.test(line[i + 1])) continue;
+    return [line.slice(0, i).trim(), line.slice(i + 1).trim()];
+  }
+  return [line, ''];
+}
+
 export function previewImport(text: string, existing: SongItem[]) {
-  const seen = new Set(existing.map((s) => s.title.trim().toLowerCase()));
+  const norm = (s: string) => s.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+  const keyOf = (title: string, artist = '') => JSON.stringify([norm(title), norm(artist)]);
+  const seen = new Set(existing.map((s) => keyOf(s.title, s.artist)));
   const songs: Pick<SongItem, 'title' | 'artist' | 'lang'>[] = [];
+  const invalid: { line: number; field: 'title' | 'artist' }[] = [];
   let skipped = 0;
-  for (const token of text.split(/[\n,，、;；]+/)) {
-    const [title, artist] = token.trim().split(/\s*[-—–/｜|]\s*/);
+  for (const [i, raw] of text.split(/\r\n?|\n/).entries()) {
+    const [title, artist] = importFields(raw.trim());
     if (!title) continue;
-    const key = title.toLowerCase();
+    if (title.length > 200 || artist.length > 200) {
+      invalid.push({ line: i + 1, field: title.length > 200 ? 'title' : 'artist' });
+      continue;
+    }
+    const key = keyOf(title, artist);
     if (seen.has(key)) {
       skipped++;
       continue;
@@ -120,5 +141,5 @@ export function previewImport(text: string, existing: SongItem[]) {
     seen.add(key);
     songs.push({ title, artist: artist || undefined, lang: detectLang(title) });
   }
-  return { songs, skipped };
+  return { songs, skipped, invalid };
 }

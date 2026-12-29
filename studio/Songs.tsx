@@ -11,6 +11,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { openDialogSafely, closeDialogSafely } from './dialog';
 import { ALL_BADGE_TYPES, BILI_BADGE_META } from '../shared/badges';
 import { getStyleDotColor } from '../shared/styles';
 import { getSongPrices, matchesPrice, priceFields, priceLabel, previewImport, songBadges, sortSongsByLength } from '../shared/songs';
@@ -38,12 +39,13 @@ export function Modal({
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
     const dlg = ref.current;
-    dlg?.showModal();
+    openDialogSafely(dlg);
     const target = dlg?.querySelector<HTMLElement>(
       '[data-autofocus], input:not([readonly]), textarea:not([readonly]), select'
     );
     target?.focus();
     return () => {
+      closeDialogSafely(dlg);
       prev?.focus?.();
     };
   }, []);
@@ -100,6 +102,7 @@ function SongForm({
   const [amount, setAmount] = useState(() =>
     original.find((tag) => tag.type === 'sc')?.label?.replace(/\D/g, '') ?? '30'
   );
+  const [amountEdited, setAmountEdited] = useState(false);
   const [artistAction, setArtistAction] = useState<'keep' | 'set' | 'clear'>('keep');
   const [raw, setRaw] = useState('');
   const [formDirty, setFormDirty] = useState(false);
@@ -153,7 +156,16 @@ function SongForm({
         patch.artist = artistVal;
       }
       return save(
-        songs.map((s) => (selected.has(s.id) ? { ...s, ...patch } : s)),
+        songs.map((s) => {
+          if (!selected.has(s.id)) return s;
+          if (!badges) return { ...s, ...patch };
+          const tags = getSongPrices(patch).map((tag) => {
+            if (tag.type === 'sc' && amountEdited) return tag;
+            const existing = getSongPrices(s).find((old) => old.type === tag.type);
+            return existing?.label ? existing : tag;
+          });
+          return { ...s, ...patch, ...priceFields(tags) };
+        }),
         '已批量修改 ' + selected.size + ' 首曲目'
       );
     }
@@ -190,7 +202,7 @@ function SongForm({
         {importing ? (
           <>
             <label className="field">
-              每行一首，可用逗号、顿号或分号分隔
+              每行一首，歌名与原唱之间可用「 - 」或制表符分隔
               <textarea
                 data-autofocus
                 rows={5}
@@ -203,10 +215,18 @@ function SongForm({
               />
             </label>
             <section className="wash">
-              将添加 {preview.songs.length} 首 · 已跳过 {preview.skipped} 首同名歌曲
+              将添加 {preview.songs.length} 首 · 已跳过 {preview.skipped} 首重复歌曲
+              {preview.invalid.length > 0 && (
+                <p role="alert" className="loginError">
+                  已忽略 {preview.invalid.length} 行无效内容（歌名和原唱各限 200 字）：
+                  {preview.invalid.slice(0, 10).map(({ line, field }) =>
+                    '第 ' + line + ' 行' + (field === 'title' ? '歌名' : '原唱')).join('、')}
+                  {preview.invalid.length > 10 && '…'}
+                </p>
+              )}
               <div className="previewList">
                 {preview.songs.map((s) => (
-                  <div key={s.title}>
+                  <div key={JSON.stringify([s.title, s.artist])}>
                     {s.title} · {s.artist || '—'} · {languages[s.lang]}
                   </div>
                 ))}
@@ -294,6 +314,7 @@ function SongForm({
             <input
               list="styles"
               name="style"
+              pattern=".*\S.*"
               maxLength={60}
               required={!batch}
               placeholder={batch ? '留空表示保持原样' : '输入或选择风格'}
@@ -365,7 +386,7 @@ function SongForm({
 
         {badges?.includes('sc') && (
           <label className="field">
-            SC 金额（元）
+            SC 金额（元）{batch && !amountEdited && ' · 未修改时保留已有金额'}
             <input
               type="number"
               name="amount"
@@ -373,7 +394,7 @@ function SongForm({
               min={1}
               max={9999999}
               value={amount}
-              onChange={(e) => setAmount(e.target.value)}
+              onChange={(e) => { setAmountEdited(true); setAmount(e.target.value); }}
             />
           </label>
         )}
@@ -877,7 +898,7 @@ export function Songs({
       )}
 
       {!list.length ? (
-        <p style={{ textAlign: 'center', padding: '44px 0' }}>没有找到匹配的曲目，换个关键词或重置筛选试试</p>
+        <p style={{ textAlign: 'center', padding: '44px 0' }}>{songs.length ? '没有找到匹配的曲目，换个关键词或重置筛选试试' : '还没有曲目，点击新增或批量导入'}</p>
       ) : viewMode === 'all' ? (
         <>
           <div className={'trackGrid' + (batchMode ? ' singleCol' : '')}>

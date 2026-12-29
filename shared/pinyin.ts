@@ -7,7 +7,7 @@ const POLYPHONIC_INITIALS: Record<string, string> = {
   乐: 'ly', 率: 'ls', 秘: 'bm', 弄: 'ln', 朴: 'bp', 栖: 'qx', 奇: 'qj', 强: 'jq',
   区: 'oq', 圈: 'jq', 省: 'sx', 盛: 'cs', 属: 'sz', 宿: 'sx', 提: 'dt', 蔚: 'wy',
   尉: 'wy', 系: 'jx', 纤: 'qx', 削: 'sx', 叶: 'xy', 翟: 'dz', 粘: 'nz', 折: 'sz',
-  重: 'cz', 晟: 'cs',
+  重: 'cz', 晟: 'cs', 靓: 'jl', 参: 'cs', 裳: 'sc', 乾: 'qg',
 };
 
 const BOUNDARIES: ReadonlyArray<readonly [string, string]> = [
@@ -133,4 +133,18 @@ export function findHighlightRanges(text: string, rawQuery: string): Array<[numb
     return ranges;
   }
   return [];
+}
+
+/** UTF-16 ranges relative to each field, including queries spanning both. */
+export function findSongHighlightRanges(title: string, artist = '', query: string) {
+  const titleRanges = findHighlightRanges(title, query);
+  const artistRanges = findHighlightRanges(artist, query);
+  if (!titleRanges.length && !artistRanges.length) {
+    const boundary = title.length;
+    for (const [start, end] of findHighlightRanges(title + ' ' + artist, query)) {
+      if (start < boundary) titleRanges.push([start, Math.min(boundary, end)]);
+      if (end > boundary + 1) artistRanges.push([Math.max(0, start - boundary - 1), end - boundary - 1]);
+    }
+  }
+  return { title: titleRanges, artist: artistRanges };
 }

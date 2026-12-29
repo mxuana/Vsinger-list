@@ -20,6 +20,10 @@ export function field(value: unknown, max = 200, required = false) {
   return value;
 }
 
+export function isAvatarTarget(url: URL) {
+  return url.protocol === 'https:' && !url.port && !url.username && !url.password;
+}
+
 function link(value: string, avatar = false) {
   const url = field(value, 1000).trim();
   if (!url) return '';
@@ -28,8 +32,7 @@ function link(value: string, avatar = false) {
     (avatar ? /^https:\/\//i : /^https?:\/\//i).test(url) &&
       !/[\s\\]/.test(url) &&
       URL.canParse(url) &&
-      !new URL(url).username &&
-      !new URL(url).password,
+      (avatar ? isAvatarTarget(new URL(url)) : !new URL(url).username && !new URL(url).password),
     avatar ? '头像仅支持 /avatars/ 下的文件或 HTTPS 图片' : '主页请填写完整的 HTTP 或 HTTPS 链接'
   );
   return url;
@@ -138,7 +141,7 @@ export function normalize(input: SingerProfile, id: string) {
     wishEnabled: input.wishEnabled === true || undefined,
     hideGiftIconsByDefault: input.hideGiftIconsByDefault === true || undefined,
     wishNote: (() => {
-      if (input.wishNote === undefined) return undefined;
+      if (input.wishEnabled !== true || input.wishNote === undefined) return undefined;
       const v = field(input.wishNote, 160).trim();
       check(!/[<>\x00-\x08\x0b\x0c\x0e-\x1f]/.test(v), '许愿池寄语请使用纯文本');
       return v || undefined;

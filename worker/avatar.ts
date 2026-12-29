@@ -1,5 +1,5 @@
 import ipaddr from 'ipaddr.js';
-import { check, field } from './profile';
+import { check, field, isAvatarTarget } from './profile';
 
 const limit = 5 * 1024 * 1024;
 
@@ -28,7 +28,7 @@ function publicAddress(value: string) {
 // Check both families, including mixed public/private answers. Keep the actual
 // HTTPS request on the Worker's public Internet fetch path (no private bindings).
 async function checkTarget(url: URL, signal: AbortSignal) {
-  check(url.protocol === 'https:' && !url.port && !url.username && !url.password);
+  check(isAvatarTarget(url));
   const host = url.hostname.replace(/\.$/, '').replace(/^\[|\]$/g, '');
   if (ipaddr.isValid(host)) {
     check(publicAddress(host));
@@ -65,7 +65,10 @@ export async function proxyAvatar(value: string, draft: boolean) {
     }
     const type = res.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
     // Serve only passive raster formats on the same origin as the application.
-    check(res.ok && res.body, '无法读取头像', 502);
+    if (!res.ok || !res.body) {
+      await res.body?.cancel();
+      check(false, '无法读取头像', 502);
+    }
     const reader = res.body.getReader();
     const chunks: Uint8Array<ArrayBuffer>[] = [];
     let size = 0;

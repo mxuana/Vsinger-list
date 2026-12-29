@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createTimeoutSignal } from '../shared/abort';
 import { singerSlug, singerVolume } from '../shared/singerUrl';
 import { loadFallback } from './data/profiles';
 import type { SingerProfile } from './types';
@@ -24,19 +25,49 @@ export function useCatalog(slug: string, lockedByHost: boolean) {
     let nextForceAt = 0;
     let backoff = 0;
     let allowFallback = true;
+    let retryTimer: number | null = null;
+    let forceTimer: number | null = null;
+
+    function clearRetryTimer() {
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+    }
+
+    function clearForceTimer() {
+      if (forceTimer !== null) {
+        window.clearTimeout(forceTimer);
+        forceTimer = null;
+      }
+    }
+
+    function scheduleForceSync(delayMs: number) {
+      clearForceTimer();
+      if (controller.signal.aborted) return;
+      forceTimer = window.setTimeout(() => {
+        forceTimer = null;
+        void sync(true);
+      }, Math.max(0, delayMs));
+    }
 
     async function read(path: string) {
-      const response = await fetch(path + suffix, {
-        cache: 'no-store',
-        credentials: 'omit',
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
-      });
-      // A missing D1 record is authoritative. Static hosts may return HTML instead.
-      if (response.status === 404 && response.headers.get('content-type')?.includes('application/json')) {
-        return null;
+      const { signal, cleanup } = createTimeoutSignal(10_000, controller.signal);
+      try {
+        const response = await fetch(path + suffix, {
+          cache: 'no-store',
+          credentials: 'omit',
+          signal,
+        });
+        // A missing D1 record is authoritative. Static hosts may return HTML instead.
+        if (response.status === 404 && response.headers.get('content-type')?.includes('application/json')) {
+          return null;
+        }
+        if (!response.ok) throw new Error();
+        return await response.json();
+      } finally {
+        cleanup();
       }
-      if (!response.ok) throw new Error();
-      return response.json();
     }
 
     async function fetchCatalog() {
@@ -50,6 +81,9 @@ export function useCatalog(slug: string, lockedByHost: boolean) {
       const data = await read('/api/catalog');
       if (controller.signal.aborted) return;
       if (!data) return missing();
+      if (data.missing === true || (Array.isArray(data.singers) && data.singers.length === 0 && data.version)) {
+        return missing();
+      }
       const singer: SingerProfile = data.singers?.[0];
       if (
         !data.version || data.singers?.length !== 1 || !singer?.theme?.causticColors ||
@@ -62,6 +96,7 @@ export function useCatalog(slug: string, lockedByHost: boolean) {
     function missing() {
       version = '';
       allowFallback = false;
+      clearRetryTimer();
       setCatalog({ singer: null, version: '' });
     }
 
@@ -74,18 +109,26 @@ export function useCatalog(slug: string, lockedByHost: boolean) {
         return;
       }
       if (force) {
-        if (now < nextForceAt) return;
+        if (now < nextForceAt) {
+          pendingForce = true;
+          scheduleForceSync(nextForceAt - now);
+          return;
+        }
       } else if (now < nextCheck) {
         return;
       }
 
+      clearForceTimer();
       loading = true;
       pendingForce = false;
+      let failed = false;
       try {
         await fetchCatalog();
         backoff = 0;
+        clearRetryTimer();
       } catch {
         if (controller.signal.aborted) return;
+        failed = true;
         backoff = Math.min(backoff ? backoff * 2 : 30_000, MAX_BACKOFF_MS);
         // Preserve the last online profile across transient refresh failures.
         if (!version && allowFallback) {
@@ -94,6 +137,11 @@ export function useCatalog(slug: string, lockedByHost: boolean) {
           allowFallback = !singer;
           setCatalog({ singer, volume: singer ? singerVolume(singer.id, 1) : undefined, version: '' });
         }
+        clearRetryTimer();
+        retryTimer = window.setTimeout(() => {
+          retryTimer = null;
+          void sync(false);
+        }, backoff);
       } finally {
         const doneAt = Date.now();
         nextCheck = doneAt + (backoff || MIN_CHECK_MS);
@@ -101,10 +149,13 @@ export function useCatalog(slug: string, lockedByHost: boolean) {
         loading = false;
       }
 
-      if (pendingForce && !controller.signal.aborted && !backoff) {
+      if (pendingForce && !controller.signal.aborted && !failed) {
         pendingForce = false;
-        if (Date.now() >= nextForceAt) {
+        const waitMs = nextForceAt - Date.now();
+        if (waitMs <= 0) {
           void sync(true);
+        } else {
+          scheduleForceSync(waitMs);
         }
       }
     }
@@ -122,6 +173,8 @@ export function useCatalog(slug: string, lockedByHost: boolean) {
     return () => {
       triggerRef.current = null;
       controller.abort();
+      clearRetryTimer();
+      clearForceTimer();
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onPassive);
       window.removeEventListener('focus', onPassive);
@@ -137,6 +190,7 @@ export function useCatalog(slug: string, lockedByHost: boolean) {
     volume: catalog?.volume,
     ready: catalog !== null,
     version: catalog?.version ?? '',
+    isLive: Boolean(catalog?.version),
     refresh,
   };
 }

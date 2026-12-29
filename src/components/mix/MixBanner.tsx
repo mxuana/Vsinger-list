@@ -1,6 +1,7 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Copy, Disc3, Plus, Sparkles, X } from 'lucide-react';
-import { trioSlot } from '../../../shared/trio';
+import { getUniversalGiftSignature, priceLabel, songPriceSignature } from '../../../shared/songs';
+import { TRIO_WINDOW_MS, trioSlot } from '../../../shared/trio';
 import type { SingerProfile, SongItem } from '../../types';
 
 export type ActiveViewerIntent =
@@ -36,6 +37,22 @@ export const MixBanner: React.FC<MixBannerProps> = ({
   onToggleMix,
   onDismiss,
 }) => {
+  const [nowSlot, setNowSlot] = useState(() => trioSlot(Date.now()));
+
+  useEffect(() => {
+    if (intent.kind !== 'trio') return;
+    const now = Date.now();
+    const cur = trioSlot(now);
+    setNowSlot(cur);
+    if (intent.slot < cur) return;
+    const nextBoundary = (intent.slot + 1) * TRIO_WINDOW_MS;
+    const delay = Math.max(250, nextBoundary - now + 100);
+    const timer = window.setTimeout(() => {
+      setNowSlot(trioSlot(Date.now()));
+    }, Math.min(delay, TRIO_WINDOW_MS + 1000));
+    return () => window.clearTimeout(timer);
+  }, [intent]);
+
   const { resolvedSongs, missingCount } = useMemo(() => {
     const byId = new Map<string, SongItem>();
     for (const s of singer.songs) byId.set(s.id, s);
@@ -49,7 +66,13 @@ export const MixBanner: React.FC<MixBannerProps> = ({
     return { resolvedSongs: found, missingCount: missing };
   }, [singer.songs, intent.ids]);
 
-  const isStaleTrio = intent.kind === 'trio' && intent.slot < trioSlot(Date.now());
+  const universalGiftSignature = useMemo(
+    () => (singer.hideGiftIconsByDefault ? getUniversalGiftSignature(singer.songs) : null),
+    [singer.hideGiftIconsByDefault, singer.songs]
+  );
+
+  const isStaleTrio = intent.kind === 'trio' && intent.slot < nowSlot;
+  const brandColor = `var(--ty-rose, ${singer.theme.accent})`;
 
   return (
     <section
@@ -64,7 +87,7 @@ export const MixBanner: React.FC<MixBannerProps> = ({
         <div className="flex min-w-0 items-center gap-2">
           <span
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/85"
-            style={{ color: singer.theme.accent }}
+            style={{ color: brandColor }}
           >
             {intent.kind === 'mix' ? <Disc3 className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />}
           </span>
@@ -100,7 +123,7 @@ export const MixBanner: React.FC<MixBannerProps> = ({
               type="button"
               onClick={() => onImportMix(resolvedSongs, intent.note)}
               className="inline-flex cursor-pointer items-center gap-1 rounded-full px-3 py-1 text-[12px] font-medium text-white transition-opacity hover:opacity-90"
-              style={{ backgroundColor: singer.theme.accent }}
+              style={{ backgroundColor: brandColor }}
             >
               <Plus className="h-3.5 w-3.5" />
               <span>导入我的待点夹</span>
@@ -125,6 +148,10 @@ export const MixBanner: React.FC<MixBannerProps> = ({
         <div className="mt-3 flex flex-wrap gap-2">
           {resolvedSongs.map((song) => {
             const inMix = mixIdSet.has(song.id);
+            const isUniversal = Boolean(
+              universalGiftSignature && songPriceSignature(song) === universalGiftSignature
+            );
+            const tierLabel = isUniversal ? '' : priceLabel(song);
             return (
               <div
                 key={song.id}
@@ -138,8 +165,16 @@ export const MixBanner: React.FC<MixBannerProps> = ({
                 >
                   <span className="truncate font-medium">{song.title}</span>
                   {song.artist && (
-                    <span className="truncate text-[11px]" style={{ color: singer.theme.artistTint }}>
+                    <span
+                      className="truncate text-[11px]"
+                      style={{ color: `var(--ty-sub, ${singer.theme.artistTint})` }}
+                    >
                       {song.artist}
+                    </span>
+                  )}
+                  {tierLabel && (
+                    <span className="shrink-0 rounded-full bg-black/[0.05] px-1.5 py-[1px] text-[10px] text-[var(--text-secondary)]">
+                      {tierLabel}
                     </span>
                   )}
                   <Copy className="h-3 w-3 shrink-0 opacity-60" />
@@ -152,8 +187,8 @@ export const MixBanner: React.FC<MixBannerProps> = ({
                   onClick={() => onToggleMix(song)}
                   className="ml-0.5 flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors"
                   style={{
-                    backgroundColor: inMix ? singer.theme.accent : singer.theme.accentSoft,
-                    color: inMix ? '#FFFFFF' : singer.theme.accent,
+                    backgroundColor: inMix ? brandColor : singer.theme.accentSoft,
+                    color: inMix ? '#FFFFFF' : brandColor,
                   }}
                 >
                   <Plus className={`h-3 w-3 transition-transform ${inMix ? 'rotate-45' : ''}`} />

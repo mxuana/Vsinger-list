@@ -4,6 +4,7 @@ import type { PublicStageSnapshot } from '../../../shared/liveStage';
 export const STAGE_POLL_MS = 3_000;
 export const STAGE_BACKOFF_MS = [6_000, 12_000, 30_000] as const;
 export const STAGE_TIMEOUT_MS = 8_000;
+export const MISMATCH_RETRY_MS = 10_000;
 
 export type StageReconcileOutcome =
   | { kind: 'accept'; snapshot: PublicStageSnapshot }
@@ -25,12 +26,17 @@ export function isPublicStageSnapshot(value: unknown): value is PublicStageSnaps
 export function reconcileStageSnapshot(
   current: PublicStageSnapshot | null,
   incoming: unknown,
-  catalogVersion?: string
+  catalogVersion?: string,
+  requireCatalogVersion = false
 ): StageReconcileOutcome {
   if (!isPublicStageSnapshot(incoming)) {
     return { kind: 'ignore' };
   }
-  if (catalogVersion && incoming.version && incoming.version !== catalogVersion) {
+  if (
+    incoming.version &&
+    ((catalogVersion && incoming.version !== catalogVersion) ||
+      (requireCatalogVersion && !catalogVersion))
+  ) {
     return { kind: 'mismatch', serverVersion: incoming.version };
   }
   if (current && current.version === incoming.version && incoming.rev < current.rev) {
@@ -48,17 +54,20 @@ export function nextStageDelayMs(failureCount: number): number {
 export function usePublicStage(
   enabled: boolean,
   catalogVersion?: string,
-  onCatalogMismatch?: () => void
+  onCatalogMismatch?: () => void,
+  requireCatalogVersion = false
 ): PublicStageSnapshot | null {
   const [snapshot, setSnapshot] = useState<PublicStageSnapshot | null>(null);
   const currentRef = useRef<PublicStageSnapshot | null>(null);
   const catalogVersionRef = useRef(catalogVersion);
+  const requireVersionRef = useRef(requireCatalogVersion);
   const mismatchCallbackRef = useRef(onCatalogMismatch);
-  const lastMismatchRef = useRef<string | null>(null);
+  const lastMismatchRef = useRef<{ version: string; at: number } | null>(null);
   const prevCatalogVersionRef = useRef(catalogVersion);
   const triggerPollRef = useRef<(() => void) | null>(null);
 
   catalogVersionRef.current = catalogVersion;
+  requireVersionRef.current = requireCatalogVersion;
   mismatchCallbackRef.current = onCatalogMismatch;
 
   useEffect(() => {
@@ -126,11 +135,18 @@ export function usePublicStage(
         const outcome = reconcileStageSnapshot(
           currentRef.current,
           data,
-          catalogVersionRef.current
+          catalogVersionRef.current,
+          requireVersionRef.current
         );
         if (outcome.kind === 'mismatch') {
-          if (lastMismatchRef.current !== outcome.serverVersion) {
-            lastMismatchRef.current = outcome.serverVersion;
+          if (currentRef.current !== null) {
+            currentRef.current = null;
+            setSnapshot(null);
+          }
+          const now = Date.now();
+          const last = lastMismatchRef.current;
+          if (!last || last.version !== outcome.serverVersion || now - last.at >= MISMATCH_RETRY_MS) {
+            lastMismatchRef.current = { version: outcome.serverVersion, at: now };
             mismatchCallbackRef.current?.();
           }
         } else if (outcome.kind === 'accept') {

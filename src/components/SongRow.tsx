@@ -3,7 +3,7 @@ import { Check, Plus, Star } from 'lucide-react';
 import { SongItem } from '../types';
 import { BILI_BADGE_META, SongBadges } from './BiliBadge';
 import { getSongPrices, songPriceSignature } from '../../shared/songs';
-import { findHighlightRanges } from '../../shared/pinyin';
+import { findSongHighlightRanges } from '../../shared/pinyin';
 import { STYLE_DOT_COLOR, getStyleDotColor } from '../../shared/styles';
 import type { SignatureMarkKind } from '../data/presentation';
 
@@ -49,9 +49,11 @@ const SignatureMarkIcon: React.FC<{ kind: SignatureMarkKind; color: string }> = 
   }
 };
 
-function renderHighlighted(text: string, query: string, accentSoft: string) {
-  if (!query) return text;
-  const ranges = findHighlightRanges(text, query);
+function renderHighlightedRanges(
+  text: string,
+  ranges: ReadonlyArray<[number, number]>,
+  accentSoft: string
+) {
   if (!ranges.length) return text;
   const out: React.ReactNode[] = [];
   let cursor = 0;
@@ -123,6 +125,10 @@ export const SongRow: React.FC<SongRowProps> = React.memo(
     const showPlainPrices = hideGiftIcons && !isUniversalGift && prices.length > 0;
     const showIconPrices = !hideGiftIcons && prices.length > 0;
     const hasRightBadges = Boolean(song.isFeatured || song.isNew || showPlainPrices || showIconPrices);
+    const hl = highlightQuery
+      ? findSongHighlightRanges(song.title, song.artist ?? '', highlightQuery)
+      : null;
+    const markColor = `var(--ty-rose, ${accent})`;
 
     return (
       <div
@@ -143,11 +149,11 @@ export const SongRow: React.FC<SongRowProps> = React.memo(
           <div className="relative z-10 flex min-w-0 flex-1 items-center gap-2 pr-1.5">
             <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
               {isLastCopied ? (
-                <SignatureMarkIcon kind={markKind} color={accent} />
+                <SignatureMarkIcon kind={markKind} color={markColor} />
               ) : (
                 <span
                   aria-hidden="true"
-                  className="song-row-dot h-[5px] w-[5px] rounded-full opacity-55 transition-opacity duration-150"
+                  className="song-row-dot h-[5px] w-[5px] rounded-full opacity-60 transition-opacity duration-150"
                   style={{ backgroundColor: dotColor }}
                 />
               )}
@@ -155,15 +161,15 @@ export const SongRow: React.FC<SongRowProps> = React.memo(
 
             <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5">
               <span className="song-row-title wrap-anywhere text-[15px] font-medium tracking-[0.01em] text-[var(--text-primary)] transition-colors duration-150">
-                {renderHighlighted(song.title, highlightQuery, accentSoft)}
+                {hl ? renderHighlightedRanges(song.title, hl.title, accentSoft) : song.title}
               </span>
 
               {song.artist && (
                 <span
                   className="min-w-0 wrap-anywhere text-[12px] font-normal"
-                  style={{ color: artistTint }}
+                  style={{ color: `var(--ty-sub, ${artistTint})` }}
                 >
-                  {renderHighlighted(song.artist, highlightQuery, accentSoft)}
+                  {hl ? renderHighlightedRanges(song.artist, hl.artist, accentSoft) : song.artist}
                 </span>
               )}
             </div>

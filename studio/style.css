@@ -1361,7 +1361,8 @@ dialog::backdrop {
 
 .obsPreviewStage {
   display: flex;
-  justify-content: center;
+  justify-content: flex-start;
+  justify-content: safe center;
   align-items: center;
   padding: 20px 14px;
   border-radius: 20px;
@@ -1370,6 +1371,8 @@ dialog::backdrop {
     repeating-conic-gradient(#242936 0% 25%, #1c202b 0% 50%) 50% / 18px 18px;
   overflow-x: auto;
 }
+
+.obsPreviewStage > * { flex-shrink: 0; margin-inline: auto; }
 
 .wishToggleRow {
   display: flex;
@@ -1451,3 +1454,11 @@ dialog[open]::backdrop {
     transition: none !important;
   }
 }
+
+dialog[data-fallback][open] {
+  display: block;
+  z-index: 100;
+  max-height: 88vh;
+  box-shadow: 0 0 0 100vmax rgba(25, 31, 43, .4);
+}
+dialog[data-fallback]:not([open]) { display: none; }

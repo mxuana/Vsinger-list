@@ -33,6 +33,7 @@ export interface ObsWidgetProps {
   layout?: ObsLayout;
   requestAvatar?: AvatarRequest;
   standalone?: boolean;
+  hostLocked?: boolean;
   catalogVersion?: string;
   onCatalogMismatch?: () => void;
   previewStage?: PublicStageSnapshot;
@@ -45,16 +46,19 @@ export function ObsWidget({
   layout = 'card',
   requestAvatar,
   standalone = false,
+  hostLocked = true,
   catalogVersion,
   onCatalogMismatch,
   previewStage,
 }: ObsWidgetProps): React.ReactElement | null {
   const safeLayout = parseObsLayout(layout ?? null);
   const needsLiveStage = safeLayout === 'marathon' || safeLayout === 'bingo';
+  const liveStageUnsupported = standalone && needsLiveStage && !hostLocked;
   const liveStage = usePublicStage(
-    standalone && needsLiveStage,
+    standalone && needsLiveStage && hostLocked,
     catalogVersion,
-    onCatalogMismatch
+    onCatalogMismatch,
+    standalone && catalogVersion !== undefined
   );
 
   // Only standalone OBS pages touch document background & title, and cleanly restore on unmount.
@@ -79,13 +83,46 @@ export function ObsWidget({
 
   const effectiveStage = standalone ? liveStage : (previewStage ?? null);
   const versionMismatch = Boolean(
-    catalogVersion &&
-      effectiveStage?.version &&
-      effectiveStage.version !== catalogVersion
+    effectiveStage?.version &&
+      ((catalogVersion && effectiveStage.version !== catalogVersion) ||
+        (standalone && catalogVersion === ''))
   );
 
   let content: React.ReactElement | null = null;
-  switch (safeLayout) {
+  if (liveStageUnsupported) {
+    const targetUrl = `${songbookUrl(singer.id).replace(/\/$/, '')}/obs?layout=${safeLayout}`;
+    content = (
+      <aside
+        className="obs-widget-card"
+        data-obs-layout={safeLayout}
+        aria-label={`${singer.name} OBS 实时挂件域名提示`}
+        style={{
+          width: 520,
+          maxWidth: '100%',
+          padding: '16px 20px',
+          background: `${singer.theme.bgPage}F2`,
+          border: `1px solid ${singer.theme.noticeBorder}`,
+          color: '#1F2430',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 6,
+        }}
+      >
+        <div className="obs-serif" style={{ fontSize: 16, fontWeight: 600 }}>
+          请使用主播专属子域名加载实时挂件
+        </div>
+        <div style={{ fontSize: 12.5, color: '#535B6C', lineHeight: 1.5 }}>
+          连唱与宾果挂件仅在专属域名下同步实时进度：
+        </div>
+        <div
+          className="obs-mono obs-truncate"
+          style={{ fontSize: 12, color: singer.theme.accent, fontWeight: 600 }}
+        >
+          {targetUrl}
+        </div>
+      </aside>
+    );
+  } else switch (safeLayout) {
     case 'compact':
       content = (
         <CardWidget

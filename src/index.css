@@ -337,3 +337,393 @@ html:has(.dossier[open]) {
 .song-poster .font-display-serif {
   font-family: Georgia, 'Songti SC', SimSun, serif;
 }
+
+/* ==================== TANGYU DEDICATED AESTHETIC SYSTEM: 《月满之前，海面初醒》 ==================== */
+[data-singer-theme='tangyu'] {
+  --ty-paper: #fdf9fa;
+  --ty-paper-light: #fffdfd;
+  --ty-ink: #342c41;
+  --ty-sub: #68566d;
+  --ty-muted: #78566e;
+
+  --ty-pink: #d46a8e;
+  --ty-rose: #99385f;
+  --ty-rose-hover: #862d52;
+  --ty-sea: #515e9b;
+  --ty-sea-light: #bac9ee;
+  --ty-petal: #fbe9f1;
+  --ty-mist: #edecf9;
+
+  --ty-glass: linear-gradient(
+    135deg,
+    rgb(255 255 255 / 95%),
+    rgb(255 246 250 / 88%) 58%,
+    rgb(241 242 255 / 86%)
+  );
+
+  --ty-glass-soft: linear-gradient(
+    130deg,
+    rgb(255 255 255 / 84%),
+    rgb(255 245 249 / 72%) 62%,
+    rgb(238 241 255 / 66%)
+  );
+
+  --ty-line: rgb(112 71 99 / 13%);
+  --ty-line-strong: rgb(145 72 108 / 26%);
+  --ty-rim: rgb(255 255 255 / 94%);
+
+  --ty-shadow-sm: 0 3px 9px rgb(98 63 91 / 6%);
+  --ty-shadow-md: 0 8px 24px rgb(112 70 103 / 9%), 0 2px 5px rgb(83 75 121 / 5%);
+  --ty-shadow-lg: 0 24px 64px rgb(70 45 78 / 17%), 0 6px 18px rgb(91 77 130 / 8%);
+
+  --ty-key-radius: 12px;
+  --ty-panel-radius: 26px;
+  --ty-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --ty-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+
+  --text-primary: var(--ty-ink);
+  --text-secondary: var(--ty-sub);
+  --hairline: var(--ty-line);
+  --hairline-strong: var(--ty-line-strong);
+}
+
+html:has([data-singer-theme='tangyu']) {
+  scrollbar-color: #bd819d #faf2f6;
+}
+
+[data-singer-theme='tangyu'] ::selection {
+  background: #f4d6e5;
+  color: var(--ty-ink);
+}
+
+[data-singer-theme='tangyu'] :is(input, textarea) {
+  caret-color: var(--ty-rose);
+}
+
+[data-singer-theme='tangyu'] :focus-visible {
+  outline: 2px solid var(--ty-rose);
+  outline-offset: 2px;
+}
+
+/* 1. Sunrise sea-mist paper wash */
+[data-singer-theme='tangyu'] .sea-paper {
+  background-color: var(--ty-paper);
+  background-image:
+    radial-gradient(ellipse 38% 68% at 0% 34%, rgb(253 202 222 / 25%), transparent 94%),
+    radial-gradient(ellipse 36% 64% at 100% 48%, rgb(190 205 241 / 23%), transparent 94%),
+    radial-gradient(ellipse 66% 36% at 52% 104%, rgb(255 224 211 / 22%), transparent 92%);
+}
+
+/* 2. Responsive Hero stage (fixes 640-920px sleeve clipping) */
+.sea-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'sleeve' 'identity';
+  justify-items: center;
+  align-items: center;
+  gap: 24px;
+}
+
+.sea-identity {
+  grid-area: identity;
+  min-width: 0;
+  width: 100%;
+  max-width: 520px;
+}
+
+.sea-sleeve {
+  grid-area: sleeve;
+  min-width: 0;
+}
+
+@media (min-width: 760px) {
+  .sea-stage {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.98fr);
+    grid-template-areas: 'identity sleeve';
+    gap: clamp(20px, 3vw, 40px);
+  }
+
+  .sea-sleeve {
+    width: 100%;
+    max-width: 476px;
+  }
+}
+
+/* 3. Morning-mist frosted toolbar, search capsule & sea-to-sakura needle */
+[data-singer-theme='tangyu'] .sea-toolbar {
+  background: rgb(255 250 252 / 96%);
+  border-bottom: 1px solid var(--ty-line);
+  box-shadow:
+    0 5px 18px rgb(88 65 109 / 5%),
+    inset 0 1px 0 rgb(255 255 255 / 92%);
+}
+
+@supports (backdrop-filter: blur(1px)) {
+  [data-singer-theme='tangyu'] .sea-toolbar {
+    background: rgb(255 250 252 / 91%);
+    backdrop-filter: blur(18px) saturate(135%);
+    -webkit-backdrop-filter: blur(18px) saturate(135%);
+  }
+}
+
+[data-singer-theme='tangyu'] .sea-search {
+  background: var(--ty-glass);
+  border: 1px solid var(--ty-line-strong);
+  box-shadow: var(--ty-shadow-sm);
+  transition: border-color 140ms ease, box-shadow 180ms var(--ty-ease), background-color 140ms ease;
+}
+
+[data-singer-theme='tangyu'] .sea-search:focus-within {
+  background: #ffffff;
+  border-color: var(--ty-rose);
+  box-shadow: 0 0 0 3px rgb(153 56 95 / 12%);
+}
+
+[data-singer-theme='tangyu'] .sea-tool-group {
+  border-radius: 999px;
+  background: rgb(255 255 255 / 58%);
+  border: 1px solid var(--ty-line);
+  padding: 2px 4px;
+}
+
+[data-singer-theme='tangyu'] .sea-tool-btn {
+  border-radius: 999px;
+  padding: 5px 10px;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+[data-singer-theme='tangyu'] .sea-tool-btn:hover:not(:disabled) {
+  background: #ffffff;
+  box-shadow: inset 0 0 0 1px var(--ty-line-strong), var(--ty-shadow-sm);
+}
+
+[data-singer-theme='tangyu'] .sea-needle {
+  background: linear-gradient(90deg, #9caee1, #c99ccb 52%, #d46a8e) !important;
+}
+
+[data-singer-theme='tangyu'] .sea-pearl {
+  width: 8px;
+  height: 8px;
+  background: radial-gradient(circle at 32% 24%, #ffffff 0 22%, #fbd6e6 46%, #cf779b 100%) !important;
+  border: 1px solid #b9517b;
+  box-shadow: 0 2px 4px rgb(110 59 94 / 24%) !important;
+}
+
+/* 4. Style filter pills & chapter headings */
+[data-singer-theme='tangyu'] .sea-style-pill {
+  background: var(--ty-glass-soft);
+  border: 1px solid var(--ty-line);
+  color: var(--ty-ink);
+  box-shadow: var(--ty-shadow-sm);
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+[data-singer-theme='tangyu'] .sea-style-pill:hover {
+  background: #ffffff;
+  border-color: var(--ty-line-strong);
+}
+
+[data-singer-theme='tangyu'] .sea-style-pill[aria-pressed='true'] {
+  background: var(--ty-petal);
+  border-color: rgb(153 56 95 / 44%);
+  color: var(--ty-rose);
+  font-weight: 600;
+}
+
+[data-singer-theme='tangyu'] .sea-chapter {
+  display: grid;
+  grid-template-columns: 12px auto minmax(16px, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+[data-singer-theme='tangyu'] .sea-chapter-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--chapter-color);
+  border: 1.5px solid rgb(255 255 255 / 94%);
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--chapter-color) 30%, transparent);
+}
+
+[data-singer-theme='tangyu'] .sea-chapter-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 16px;
+}
+
+[data-singer-theme='tangyu'] .sea-chapter-line::after {
+  content: '';
+  flex: 1 1 auto;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--chapter-color) 46%, transparent),
+    rgb(180 166 207 / 24%) 62%,
+    transparent
+  );
+}
+
+[data-singer-theme='tangyu'] .sea-chapter-count {
+  border-radius: 999px;
+  padding: 3px 10px;
+  background: color-mix(in srgb, var(--chapter-color) 11%, white);
+  border: 1px solid color-mix(in srgb, var(--chapter-color) 18%, transparent);
+  color: var(--ty-sub);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+/* 5. Tangyu glass-key glider, crisp hover ink & refined paw stamp */
+[data-singer-theme='tangyu'] .glass-key-glider {
+  border-radius: var(--ty-key-radius);
+  background: linear-gradient(
+    135deg,
+    rgb(255 255 255 / 95%),
+    rgb(255 233 243 / 84%) 58%,
+    rgb(226 234 255 / 72%)
+  ) !important;
+  border: 1px solid rgb(204 128 163 / 26%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 95%),
+    0 3px 9px rgb(116 73 111 / 8%) !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  [data-singer-theme='tangyu'] .song-row:hover .song-row-title {
+    color: var(--ty-rose);
+  }
+}
+
+[data-singer-theme='tangyu'] .song-row[data-highlighted='true'] .song-row-title,
+[data-singer-theme='tangyu'] .song-row[data-anchored='true'] .song-row-title,
+[data-singer-theme='tangyu'] .song-row[data-last-copied='true'] .song-row-title {
+  color: var(--ty-rose);
+}
+
+[data-singer-theme='tangyu'] .song-row[data-highlighted='true']::before,
+[data-singer-theme='tangyu'] .song-row[data-anchored='true']::before {
+  box-shadow: inset 0 0 0 1.5px var(--ty-rose);
+}
+
+@keyframes tyKeyWave {
+  0% {
+    transform: scaleY(0.35);
+  }
+  42% {
+    transform: scaleY(1);
+  }
+  75% {
+    transform: scaleY(0.55);
+  }
+  100% {
+    transform: scaleY(0.65);
+  }
+}
+
+[data-singer-theme='tangyu'] .glass-key-glider[data-dwell='true'] .glass-key-wave-bar {
+  animation: tyKeyWave 360ms var(--ty-ease) 1 both;
+}
+
+[data-singer-theme='tangyu'] .glass-key-wave-bar:nth-child(2) {
+  animation-delay: 45ms;
+}
+
+[data-singer-theme='tangyu'] .glass-key-wave-bar:nth-child(3) {
+  animation-delay: 90ms;
+}
+
+@keyframes tyPawStamp {
+  0% {
+    opacity: 0;
+    transform: scale(0.68) rotate(-7deg);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.05) rotate(0deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+[data-singer-theme='tangyu'] .mark-pop {
+  animation: tyPawStamp 190ms var(--ty-ease) both;
+}
+
+@keyframes tyCountIn {
+  from {
+    opacity: 0.5;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+[data-singer-theme='tangyu'] .sea-mix-count {
+  display: inline-block;
+  animation: tyCountIn 160ms var(--ty-ease) both;
+}
+
+/* 6. Shared pearlescent dialog surface for Tangyu */
+[data-singer-theme='tangyu'] .sea-dialog {
+  color: var(--ty-ink);
+  background: var(--ty-paper-light);
+  border: 1px solid rgb(255 255 255 / 92%);
+  border-radius: var(--ty-panel-radius);
+  box-shadow: var(--ty-shadow-lg);
+}
+
+[data-singer-theme='tangyu'] .sea-dialog-inner {
+  background:
+    radial-gradient(ellipse 76% 180px at 8% 0%, rgb(255 214 232 / 46%), transparent 88%),
+    radial-gradient(ellipse 65% 160px at 96% 0%, rgb(211 222 255 / 44%), transparent 88%),
+    var(--ty-paper-light) !important;
+}
+
+[data-singer-theme='tangyu'] dialog.sea-dialog::backdrop {
+  background: rgb(44 34 62 / 36%);
+}
+
+[data-singer-theme='tangyu'] .lottery-tile[data-lit='now'],
+[data-singer-theme='tangyu'] .lottery-tile[data-lit='win'] {
+  border-color: var(--ty-rose);
+}
+
+[data-singer-theme='tangyu'] .lottery-tile[data-lit='now']::before,
+[data-singer-theme='tangyu'] .lottery-tile[data-lit='win']::before {
+  background-color: var(--ty-rose);
+}
+
+/* 7. Album colophon footer */
+[data-singer-theme='tangyu'] .sea-footer {
+  position: relative;
+  overflow: hidden;
+  border-top: 0;
+  background: radial-gradient(ellipse 56% 120px at 50% 100%, rgb(238 228 248 / 38%), transparent 80%);
+}
+
+[data-singer-theme='tangyu'] .sea-footer-rule {
+  height: 1px;
+  flex: 1 1 auto;
+  max-width: 140px;
+  background: linear-gradient(90deg, transparent, rgb(180 140 176 / 45%), transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-singer-theme='tangyu'] :is(.mark-pop, .glass-key-wave-bar, .sea-mix-count) {
+    animation: none;
+  }
+  [data-singer-theme='tangyu'] :is(.sea-search, .sea-style-pill, .sea-tool-btn, .sea-peek img) {
+    transition: none;
+  }
+}

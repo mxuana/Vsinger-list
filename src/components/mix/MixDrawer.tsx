@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -10,11 +10,18 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { sanitizeFilename } from '../../../shared/canvasUtils';
 import { copyToClipboard } from '../../../shared/clipboard';
 import { buildMixUrl, MIX_MAX_NOTE_CHARS, MIX_MAX_SONGS } from '../../../shared/mixLink';
-import { formatSongCommand } from '../../../shared/songs';
+import {
+  formatSongCommand,
+  getUniversalGiftSignature,
+  priceLabel,
+  songPriceSignature,
+} from '../../../shared/songs';
 import { songbookUrl } from '../../../shared/singerUrl';
 import type { SingerProfile, SongItem } from '../../types';
+import { closeModalDialog, openModalDialog } from '../../utils/dialog';
 import type { MixEntry } from './useMix';
 
 interface MixDrawerProps {
@@ -56,21 +63,47 @@ export const MixDrawer: React.FC<MixDrawerProps> = ({
   const [cardBlob, setCardBlob] = useState<Blob | null>(null);
   const [qrNoteOmitted, setQrNoteOmitted] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
+  const [imageCopied, setImageCopied] = useState(false);
+  const [localNotice, setLocalNotice] = useState('');
+  const noticeTimerRef = useRef<number | null>(null);
 
+  const flashNotice = (msg: string) => {
+    setLocalNotice(msg);
+    if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = window.setTimeout(() => {
+      noticeTimerRef.current = null;
+      setLocalNotice('');
+      setLinkCopied(false);
+      setImageCopied(false);
+    }, 2400);
+  };
+
+  useEffect(
+    () => () => {
+      if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
+    },
+    []
+  );
+
+  // Reset modal state on close BEFORE checking dialogRef (since !open unmounts <dialog>).
   useEffect(() => {
-    const el = dialogRef.current;
-    if (!el) return;
-    if (open) {
-      if (!el.open) {
-        if (typeof el.showModal === 'function') el.showModal();
-        else el.setAttribute('open', '');
-      }
-    } else if (el.open) {
-      if (typeof el.close === 'function') el.close();
-      else el.removeAttribute('open');
+    if (!open) {
+      closeModalDialog(dialogRef.current);
       setTab('list');
+      setCopiedId(null);
+      setLinkCopied(false);
+      setImageCopied(false);
+      setLocalNotice('');
+      return;
     }
+    openModalDialog(dialogRef.current);
   }, [open]);
+
+  const universalGiftSignature = useMemo(
+    () => (singer.hideGiftIconsByDefault ? getUniversalGiftSignature(singer.songs) : null),
+    [singer.hideGiftIconsByDefault, singer.songs]
+  );
 
   // Render high-res 1440x1920 mixtape PNG when entering card tab (single Blob for preview + download + copy)
   useEffect(() => {
@@ -131,15 +164,20 @@ export const MixDrawer: React.FC<MixDrawerProps> = ({
     const ok = await copyToClipboard(cmd, dialogRef.current);
     if (ok) {
       setCopiedId(song.id);
+      flashNotice(`已复制「${cmd}」`);
       onNotify(`已复制「${cmd}」`, 'song');
     } else {
+      flashNotice(`请手动复制：${cmd}`);
       onNotify(`请手动复制：${cmd}`, 'info');
     }
   };
 
   const handleCopyShareLink = async () => {
     const ok = await copyToClipboard(shareUrl, dialogRef.current);
-    onNotify(ok ? '已复制私藏磁带分享链接' : '复制失败，请稍后重试');
+    if (ok) setLinkCopied(true);
+    const msg = ok ? '已复制私藏磁带分享链接' : '复制失败，请稍后重试';
+    flashNotice(msg);
+    onNotify(msg);
   };
 
   const handleCopyImage = async () => {
@@ -147,20 +185,25 @@ export const MixDrawer: React.FC<MixDrawerProps> = ({
     try {
       if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': cardBlob })]);
-        onNotify('已复制高清磁带图片，可直接粘贴分享');
+        setImageCopied(true);
+        const msg = '已复制高清磁带图片，可直接粘贴分享';
+        flashNotice(msg);
+        onNotify(msg);
         return;
       }
     } catch {
       // Fallback hint
     }
-    onNotify('当前浏览器不支持直接复制图片，请点击下载高清 PNG');
+    const fallbackMsg = '当前浏览器不支持直接复制图片，请点击下载高清 PNG';
+    flashNotice(fallbackMsg);
+    onNotify(fallbackMsg);
   };
 
   return (
     <dialog
       ref={dialogRef}
       aria-labelledby="mix-drawer-title"
-      className="mix-modal dossier"
+      className="mix-modal sea-dialog dossier"
       onCancel={(e) => {
         e.preventDefault();
         onClose();
@@ -169,7 +212,7 @@ export const MixDrawer: React.FC<MixDrawerProps> = ({
         if (e.target === dialogRef.current) onClose();
       }}
     >
-      <div className="mix-modal-inner" style={{ background: singer.theme.noticeGradient }}>
+      <div className="mix-modal-inner sea-dialog-inner" style={{ background: singer.theme.noticeGradient }}>
         <header className="flex items-center justify-between gap-3 border-b border-[var(--hairline)] px-5 py-4">
           <div className="min-w-0">
             <h2
@@ -249,6 +292,17 @@ export const MixDrawer: React.FC<MixDrawerProps> = ({
         )}
 
         <div className="mix-modal-scroll flex-1 px-5 py-4">
+          {localNotice && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="mb-3 flex items-center justify-center gap-1.5 rounded-full bg-white/95 px-3.5 py-1.5 text-[12px] font-medium shadow-xs ring-1 ring-black/8"
+              style={{ color: `var(--ty-rose, ${singer.theme.accent})` }}
+            >
+              <Check className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">{localNotice}</span>
+            </div>
+          )}
           {items.length === 0 ? (
             <div className="py-12 text-center text-[13.5px] text-[var(--text-secondary)]">
               待点夹还是空的，点击歌名右侧加号即可收进磁带。
@@ -258,6 +312,11 @@ export const MixDrawer: React.FC<MixDrawerProps> = ({
               <ul className="space-y-1.5">
                 {items.map(({ entry, song, index }, pos) => {
                   const isCopied = copiedId === song.id;
+                  const isUniversal = Boolean(
+                    universalGiftSignature && songPriceSignature(song) === universalGiftSignature
+                  );
+                  const tierLabel = isUniversal ? '' : priceLabel(song);
+                  const brandColor = `var(--ty-rose, ${singer.theme.accent})`;
                   return (
                     <li
                       key={song.id}
@@ -270,8 +329,8 @@ export const MixDrawer: React.FC<MixDrawerProps> = ({
                         onClick={() => onToggleRequested(song.id)}
                         className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full border transition-colors"
                         style={{
-                          borderColor: entry.requested ? singer.theme.accent : 'rgba(35,40,52,0.2)',
-                          backgroundColor: entry.requested ? singer.theme.accent : 'transparent',
+                          borderColor: entry.requested ? brandColor : 'rgba(35,40,52,0.2)',
+                          backgroundColor: entry.requested ? brandColor : 'transparent',
                           color: entry.requested ? '#FFFFFF' : 'transparent',
                         }}
                       >
@@ -283,15 +342,25 @@ export const MixDrawer: React.FC<MixDrawerProps> = ({
                       </span>
 
                       <div className="min-w-0 flex-1">
-                        <div
-                          className={`truncate text-[14px] font-medium ${
-                            entry.requested ? 'line-through opacity-55' : 'text-[var(--text-primary)]'
-                          }`}
-                        >
-                          {song.title}
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`truncate text-[14px] font-medium ${
+                              entry.requested ? 'line-through opacity-55' : 'text-[var(--text-primary)]'
+                            }`}
+                          >
+                            {song.title}
+                          </span>
+                          {tierLabel && (
+                            <span className="shrink-0 rounded-full bg-black/[0.06] px-1.5 py-[1px] text-[10px] font-medium text-[var(--text-secondary)]">
+                              {tierLabel}
+                            </span>
+                          )}
                         </div>
                         {song.artist && (
-                          <div className="truncate text-[11.5px]" style={{ color: singer.theme.artistTint }}>
+                          <div
+                            className="truncate text-[11.5px]"
+                            style={{ color: `var(--ty-sub, ${singer.theme.artistTint})` }}
+                          >
                             {song.artist}
                           </div>
                         )}
@@ -396,14 +465,14 @@ export const MixDrawer: React.FC<MixDrawerProps> = ({
                   onClick={handleCopyShareLink}
                   className="inline-flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-white px-4 text-[13px] font-medium text-[var(--text-primary)] ring-1 ring-black/10 transition-colors hover:bg-black/[0.02]"
                 >
-                  <Link2 className="h-4 w-4" />
-                  <span>复制磁带链接</span>
+                  {linkCopied ? <Check className="h-4 w-4 text-[#1D8A5E]" /> : <Link2 className="h-4 w-4" />}
+                  <span>{linkCopied ? '链接已复制' : '复制磁带链接'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setTab('card')}
                   className="inline-flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full px-4 text-[13px] font-medium text-white transition-opacity hover:opacity-92"
-                  style={{ backgroundColor: singer.theme.accent }}
+                  style={{ backgroundColor: `var(--ty-rose, ${singer.theme.accent})` }}
                 >
                   <ImageIcon className="h-4 w-4" />
                   <span>生成安利磁带 PNG</span>
@@ -417,17 +486,17 @@ export const MixDrawer: React.FC<MixDrawerProps> = ({
                   onClick={handleCopyImage}
                   className="inline-flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-white px-4 text-[13px] font-medium text-[var(--text-primary)] ring-1 ring-black/10 transition-colors hover:bg-black/[0.02] disabled:cursor-not-allowed disabled:opacity-45"
                 >
-                  <Copy className="h-4 w-4" />
-                  <span>复制图片</span>
+                  {imageCopied ? <Check className="h-4 w-4 text-[#1D8A5E]" /> : <Copy className="h-4 w-4" />}
+                  <span>{imageCopied ? '已复制图片' : '复制图片'}</span>
                 </button>
                 <a
                   href={cardUrl || undefined}
-                  download={`${singer.id}_mixtape_${items.length}tracks.png`}
+                  download={`${sanitizeFilename(singer.id, 'mixtape')}_mixtape_${items.length}tracks.png`}
                   aria-disabled={!cardUrl}
                   className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-full px-4 text-[13px] font-medium text-white transition-opacity ${
                     cardUrl ? 'cursor-pointer hover:opacity-92' : 'pointer-events-none opacity-45'
                   }`}
-                  style={{ backgroundColor: singer.theme.accent }}
+                  style={{ backgroundColor: `var(--ty-rose, ${singer.theme.accent})` }}
                 >
                   <Download className="h-4 w-4" />
                   <span>下载高清 PNG</span>

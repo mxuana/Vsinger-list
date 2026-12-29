@@ -44,8 +44,9 @@ export function context(request: Request, db: D1Database) {
       .find((v) => v.startsWith(prefix + key + '='))
       ?.split('=')[1];
   const sql = (query: string, ...args: unknown[]) => db.prepare(query).bind(...args);
+  // Must immediately follow the guarded write in the same batch.
   const audit = (actor: string, action: string, target: string) =>
-    sql('INSERT INTO audit_logs(actor,action,target) VALUES(?,?,?)', actor, action, target);
+    sql('INSERT INTO audit_logs(actor,action,target) SELECT ?,?,? WHERE changes()>0', actor, action, target);
 
   async function entry(key: string) {
     if (!/^[a-f0-9]{32}$/.test(key) || (!local && url.protocol !== 'https:')) return null;
@@ -116,9 +117,9 @@ export function context(request: Request, db: D1Database) {
         await digest(key),
         host
       ),
+      audit(account.id, '登录', account.id),
       clearAttempts(account.id),
       sql('DELETE FROM sessions WHERE expires<=unixepoch()'),
-      audit(account.id, '登录', account.id),
     ]);
     check(result[0].meta.changes, '请重新打开入口', 401);
     return json(
@@ -128,17 +129,19 @@ export function context(request: Request, db: D1Database) {
     );
   }
   async function changePassword(user: Session, old: string, next: string) {
-    check(field(next, 256).length >= 12 && next !== old, '新密码至少 12 位，且需与原密码不同');
+    const clean = field(next, 256);
+    check(clean.trim().length >= 12 && clean === clean.trim() && clean !== old, '新密码至少 12 位、不能含首尾空格，且需与原密码不同');
     await verify(user, old);
-    const hash = await hashPassword(next);
+    const hash = await hashPassword(clean);
     const [updated] = await db.batch([
       sql(
-        'UPDATE accounts SET password_hash=? WHERE id=? AND password_hash=? AND EXISTS(SELECT 1 FROM sessions WHERE digest=?)',
+        'UPDATE accounts SET password_hash=? WHERE id=? AND password_hash=? AND EXISTS(SELECT 1 FROM sessions WHERE digest=? AND expires>unixepoch())',
         hash,
         user.id,
         user.password_hash,
         user.digest
       ),
+      audit(user.id, '修改密码', user.id),
       sql(
         'DELETE FROM sessions WHERE account_id=? AND digest<>? AND EXISTS(SELECT 1 FROM accounts WHERE id=? AND password_hash=?)',
         user.id,
@@ -147,7 +150,6 @@ export function context(request: Request, db: D1Database) {
         hash
       ),
       clearAttempts(user.id),
-      audit(user.id, '修改密码', user.id),
     ]);
     check(updated.meta.changes, '请重新登录', 401);
     return json({ ok: true });

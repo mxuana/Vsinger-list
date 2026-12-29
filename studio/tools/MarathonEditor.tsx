@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 import type { SingerProfile, SongItem } from '../../src/types';
 import { resolveStageSong, type MarathonState } from '../../shared/liveStage';
+import { getSongPrices } from '../../shared/songs';
+import { sanitizeFilename } from '../../shared/canvasUtils';
 import { generateMarathon, stagePool } from '../../shared/stageGenerator';
 import { packMarathonPostersZip, renderMarathonPosters } from './marathonCanvas';
 import { MarathonPrompt } from './MarathonPrompt';
@@ -52,7 +54,6 @@ export function MarathonEditor({
 
   const [mode, setMode] = useState<'edit' | 'prompt'>('edit');
   const [targetCount, setTargetCount] = useState(100);
-  const [customCount, setCustomCount] = useState('100');
   const [selectedStyles, setSelectedStyles] = useState<string[]>([]);
   const [freeOnly, setFreeOnly] = useState(false);
   const [excludeSc, setExcludeSc] = useState(true);
@@ -69,12 +70,33 @@ export function MarathonEditor({
     return () => exportAbortRef.current?.abort();
   }, []);
 
-  // Keep local editor list synced when stage reloads from server and editor is empty.
+  const initialized = useRef(false);
+  const previous = useRef({ ...stage.snapshot, songs });
+  const [queueDirty, setQueueDirty] = useState(false);
+  const [freshQueue, setFreshQueue] = useState(false);
+  const { version, rev } = stage.snapshot;
+  const locked = stage.status === 'loading' || stage.status === 'conflict' || stage.status === 'error';
+  const running = savedMarathon && savedMarathon.end === null && savedMarathon.i < savedMarathon.q.length
+    ? savedMarathon : null;
+  const lockedCount = freshQueue ? 0 : running?.i ?? 0;
+  const canContinue = running && !freshQueue && queueIndices.length > running.i &&
+    running.q.slice(0, running.i).every((idx, i) => queueIndices[i] === idx);
+
   useEffect(() => {
-    if (savedMarathon && queueIndices.length === 0) {
-      setQueueIndices(savedMarathon.q);
+    if (locked) return;
+    const old = previous.current;
+    const changed = old.version !== version || old.rev !== rev;
+    if (!queueDirty && (!initialized.current || changed || old.state.m !== savedMarathon)) {
+      setQueueIndices(savedMarathon?.q ?? []);
+      setFreshQueue(false);
+    } else if (queueDirty && old.version !== version) {
+      // A draft holds indices in the old catalog. Translate by stable song ID.
+      const byId = new Map(songs.map((song, idx) => [song.id, idx]));
+      setQueueIndices((q) => q.map((idx) => byId.get(old.songs[idx]?.id) ?? -1));
     }
-  }, [savedMarathon, queueIndices.length]);
+    initialized.current = true;
+    previous.current = { ...stage.snapshot, songs };
+  }, [locked, queueDirty, version, rev, savedMarathon, songs, stage.snapshot]);
 
   const songIndexById = useMemo(() => {
     const map = new Map<string, number>();
@@ -135,10 +157,13 @@ export function MarathonEditor({
   const applyCount = (n: number) => {
     const clamped = Math.max(1, Math.min(200, Math.floor(n || 1)));
     setTargetCount(clamped);
-    setCustomCount(String(clamped));
   };
 
   const handleGenerate = () => {
+    if (pinnedIds.length > targetCount) {
+      onNotify('必唱曲数量超过目标首数，请提高目标或移除部分必唱曲', 'err');
+      return;
+    }
     if (filteredPool.length === 0) {
       onNotify('当前筛选条件下没有可用歌曲，请放宽风格或礼物限制', 'err');
       return;
@@ -147,6 +172,8 @@ export function MarathonEditor({
     const indices = picked
       .map((s) => songIndexById.get(s.id))
       .filter((idx): idx is number => idx !== undefined);
+    setQueueDirty(true);
+    setFreshQueue(true);
     setQueueIndices(indices);
     if (picked.length < targetCount) {
       onNotify(
@@ -158,7 +185,8 @@ export function MarathonEditor({
   };
 
   const moveItem = (from: number, to: number) => {
-    if (to < 0 || to >= queueIndices.length || from === to) return;
+    if (from < lockedCount || to < lockedCount || to >= queueIndices.length || from === to) return;
+    setQueueDirty(true);
     setQueueIndices((prev) => {
       const next = prev.slice();
       const [moved] = next.splice(from, 1);
@@ -168,6 +196,7 @@ export function MarathonEditor({
   };
 
   const replaceItem = (pos: number) => {
+    if (pos < lockedCount) return;
     const used = new Set(queueIndices);
     const candidates = filteredPool.filter((s) => {
       const idx = songIndexById.get(s.id);
@@ -179,10 +208,13 @@ export function MarathonEditor({
     }
     const chosen = candidates[Math.floor(Math.random() * candidates.length)];
     const chosenIdx = songIndexById.get(chosen.id)!;
+    setQueueDirty(true);
     setQueueIndices((prev) => prev.map((val, i) => (i === pos ? chosenIdx : val)));
   };
 
   const removeItem = (pos: number) => {
+    if (pos < lockedCount) return;
+    setQueueDirty(true);
     setQueueIndices((prev) => prev.filter((_, i) => i !== pos));
   };
 
@@ -191,6 +223,9 @@ export function MarathonEditor({
       onNotify('请先生成连唱歌单', 'err');
       return;
     }
+    if (locked || (running && !window.confirm('确定重新从第 1 首开唱？本场已有进度将被重置。'))) return;
+    setQueueDirty(false);
+    setFreshQueue(false);
     const nextState: MarathonState = {
       q: queueIndices,
       i: 0,
@@ -204,12 +239,25 @@ export function MarathonEditor({
   };
 
   const resumeSaved = () => {
-    if (!savedMarathon) return;
+    if (locked || !savedMarathon) return;
+    if (queueDirty && !window.confirm('放弃本地编排修改，恢复已保存进度？')) return;
+    setQueueDirty(false);
+    setFreshQueue(false);
     setQueueIndices(savedMarathon.q);
     setMode('prompt');
   };
 
+  const saveAndContinue = () => {
+    if (locked || !canContinue) return;
+    stage.commit((prev) => prev.m ? { ...prev, m: { ...prev.m, q: queueIndices } } : prev);
+    setQueueDirty(false);
+    setMode('prompt');
+  };
+
   const clearSaved = () => {
+    if (locked || !window.confirm('确定清空连唱进度和当前编排？')) return;
+    setQueueDirty(false);
+    setFreshQueue(false);
     stage.commit((prev) => ({ ...prev, m: null }));
     setQueueIndices([]);
     onNotify('已清空连唱舞台进度');
@@ -233,20 +281,22 @@ export function MarathonEditor({
         volume,
         signal: controller.signal,
       });
+      if (controller.signal.aborted) return;
       if (chunks.length === 1) {
         triggerDownload(chunks[0].blob, chunks[0].filename);
         onNotify(`已导出 ${validSongs.length} 首连唱预告长图`);
       } else {
         const zip = await packMarathonPostersZip(chunks);
-        triggerDownload(zip, `${singer.name}_连唱预告_${validSongs.length}首.zip`);
+        if (controller.signal.aborted) return;
+        triggerDownload(zip, sanitizeFilename(`${singer.name}_连唱预告_${validSongs.length}首.zip`));
         onNotify(`曲目较长，已自动拆分为 ${chunks.length} 张高清长图并打包下载`);
       }
     } catch (e) {
-      if ((e as Error)?.name !== 'AbortError') {
+      if (!controller.signal.aborted && (e as Error)?.name !== 'AbortError') {
         onNotify(e instanceof Error ? e.message : '长图导出失败，请稍后重试', 'err');
       }
     } finally {
-      setExporting(false);
+      if (!controller.signal.aborted) setExporting(false);
     }
   };
 
@@ -281,11 +331,13 @@ export function MarathonEditor({
 
         {savedMarathon && (
           <div className="row">
-            <button type="button" className="btn primary" onClick={resumeSaved}>
+            <button type="button" className="btn primary" disabled={locked} onClick={resumeSaved}>
               <Play />
-              恢复进度（{Math.min(savedMarathon.i + 1, savedMarathon.q.length)}/{savedMarathon.q.length}）
+              {savedMarathon.end !== null
+                ? '查看已结束场次（已唱 ' + (savedMarathon.i - savedMarathon.skip.length) + ' 首）'
+                : '恢复进度（' + Math.min(savedMarathon.i + 1, savedMarathon.q.length) + '/' + savedMarathon.q.length + '）'}
             </button>
-            <button type="button" className="btn ghost danger sm" onClick={clearSaved}>
+            <button type="button" className="btn ghost danger sm" disabled={locked} onClick={clearSaved}>
               清空进度
             </button>
           </div>
@@ -305,6 +357,13 @@ export function MarathonEditor({
             <RefreshCw />
             载入最新进度
           </button>
+        </div>
+      )}
+
+      {stage.status === 'error' && (
+        <div className="toolErrorBanner" role="alert">
+          <span>{stage.error}</span>
+          <button type="button" className="btn sm" onClick={stage.retry}>重试同步</button>
         </div>
       )}
 
@@ -330,20 +389,14 @@ export function MarathonEditor({
                 type="number"
                 min={1}
                 max={200}
-                value={customCount}
-                onChange={(e) => {
-                  setCustomCount(e.target.value);
-                  const parsed = Number(e.target.value);
-                  if (Number.isFinite(parsed) && parsed >= 1) {
-                    setTargetCount(Math.min(200, Math.floor(parsed)));
-                  }
-                }}
+                value={targetCount}
+                onChange={(e) => applyCount(e.target.valueAsNumber)}
               />
             </label>
           </div>
         </div>
 
-        <div className="configRow">
+        {songs.some((song) => getSongPrices(song).length > 0) && <div className="configRow">
           <span className="configLabel">点歌档位限制</span>
           <div className="row">
             <button
@@ -373,7 +426,7 @@ export function MarathonEditor({
               排除舰长 / 提督 / 总督
             </button>
           </div>
-        </div>
+        </div>}
 
         {allStyles.length > 0 && (
           <div className="configRow">
@@ -480,7 +533,7 @@ export function MarathonEditor({
           <button
             type="button"
             className="btn primary"
-            disabled={filteredPool.length === 0}
+            disabled={locked || filteredPool.length === 0}
             onClick={handleGenerate}
           >
             <Shuffle />
@@ -506,21 +559,28 @@ export function MarathonEditor({
                 <Download />
                 {exporting ? '绘制长图中…' : '导出预告长图'}
               </button>
+              {canContinue && (
+                <button type="button" className="btn primary sm" disabled={locked} onClick={saveAndContinue}>
+                  保存修改并继续进度
+                </button>
+              )}
               <button
                 type="button"
                 className="btn sm"
+                disabled={locked}
                 onClick={() => startPrompt(false)}
               >
                 <Play />
-                仅提词台开唱
+                {running ? '重新从第 1 首开唱' : '仅提词台开唱'}
               </button>
               <button
                 type="button"
                 className="btn primary sm"
+                disabled={locked}
                 onClick={() => startPrompt(true)}
               >
                 <Radio />
-                开启 OBS 同步并提词
+                {running ? '重新开唱并同步 OBS' : '开启 OBS 同步并提词'}
               </button>
             </div>
           </div>
@@ -533,10 +593,14 @@ export function MarathonEditor({
                   key={`${pos}-${songIdx}`}
                   role="listitem"
                   className={'marathonRow' + (dragIndex === pos ? ' dragging' : '')}
-                  draggable
-                  onDragStart={() => setDragIndex(pos)}
+                  draggable={pos >= lockedCount}
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData('text/plain', String(pos));
+                    setDragIndex(pos);
+                  }}
                   onDragOver={(e) => e.preventDefault()}
-                  onDrop={() => {
+                  onDrop={(e) => {
+                    e.preventDefault();
                     if (dragIndex !== null) moveItem(dragIndex, pos);
                     setDragIndex(null);
                   }}
@@ -555,7 +619,7 @@ export function MarathonEditor({
                       type="button"
                       className="btn ghost iconOnly"
                       aria-label={`上移第 ${pos + 1} 首`}
-                      disabled={pos === 0}
+                      disabled={pos <= lockedCount}
                       onClick={() => moveItem(pos, pos - 1)}
                     >
                       <ArrowUp />
@@ -564,7 +628,7 @@ export function MarathonEditor({
                       type="button"
                       className="btn ghost iconOnly"
                       aria-label={`下移第 ${pos + 1} 首`}
-                      disabled={pos === queueIndices.length - 1}
+                      disabled={pos < lockedCount || pos === queueIndices.length - 1}
                       onClick={() => moveItem(pos, pos + 1)}
                     >
                       <ArrowDown />
@@ -572,6 +636,7 @@ export function MarathonEditor({
                     <button
                       type="button"
                       className="btn ghost sm"
+                      disabled={pos < lockedCount}
                       onClick={() => replaceItem(pos)}
                     >
                       <RefreshCw />
@@ -581,6 +646,7 @@ export function MarathonEditor({
                       type="button"
                       className="btn ghost danger iconOnly"
                       aria-label={`移除第 ${pos + 1} 首`}
+                      disabled={pos < lockedCount}
                       onClick={() => removeItem(pos)}
                     >
                       <Trash2 />

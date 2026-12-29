@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { toBlob, toPng } from 'html-to-image';
 import { X, Download, Copy, Check, ChevronDown, Loader2, Radio, Shuffle, Sparkles } from 'lucide-react';
 import { BiliBadgeType, SingerProfile, SongItem } from '../types';
+import { sanitizeFilename } from '../../shared/canvasUtils';
 import { getSongPrices, songBadges } from '../../shared/songs';
 import { songbookUrl } from '../../shared/singerUrl';
 import { renderTonightCard } from '../../shared/tonightCard';
@@ -15,6 +16,7 @@ interface PosterExporterModalProps {
   open: boolean;
   singer: SingerProfile;
   initialMode: 'length' | 'style';
+  initialExportKind?: ExportKind;
   filteredSongs?: SongItem[];
   volume?: number;
   slug?: string;
@@ -22,10 +24,12 @@ interface PosterExporterModalProps {
   onNotify: (msg: string) => void;
 }
 
-type ExportKind = 'tonight' | 'full' | 'pages';
+export type ExportKind = 'tonight' | 'full' | 'pages';
 type TonightPreset = 'random' | 'filtered' | 'featured' | 'new';
 
 const POSTER_WIDTH = 920;
+const MAX_CANVAS_SIDE = 16_384;
+const MAX_CANVAS_AREA = 16_000_000;
 // Thousands of nodes make copying every computed style and every CJK font subset prohibitively large.
 const posterOptions = {
   pixelRatio: 2,
@@ -40,6 +44,19 @@ const posterOptions = {
     'letter-spacing', 'text-transform', 'white-space', 'overflow-wrap', 'fill', 'stroke',
   ],
 };
+
+function computeSafePosterPixelRatio(width: number, height: number): {
+  ratio: number;
+  downscaled: boolean;
+} {
+  const safeW = Math.max(1, width);
+  const safeH = Math.max(1, height);
+  const sideRatio = Math.min(MAX_CANVAS_SIDE / safeW, MAX_CANVAS_SIDE / safeH);
+  const areaRatio = Math.sqrt(MAX_CANVAS_AREA / (safeW * safeH));
+  const raw = Math.min(2, sideRatio, areaRatio);
+  const ratio = Math.max(0.5, Math.floor(raw * 100) / 100);
+  return { ratio, downscaled: ratio < 1.99 };
+}
 
 function sampleSongs(pool: SongItem[], count: number): SongItem[] {
   if (pool.length <= count) return pool;
@@ -90,6 +107,7 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
   open,
   singer,
   initialMode,
+  initialExportKind,
   filteredSongs,
   volume,
   slug,
@@ -98,8 +116,12 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
 }) => {
   const posterRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const cardUrlRef = useRef<string | null>(null);
+  const exportJobRef = useRef(0);
+  const copiedTimerRef = useRef<number | null>(null);
+  const prevOpenRef = useRef(false);
 
-  const [exportKind, setExportKind] = useState<ExportKind>('tonight');
+  const [exportKind, setExportKind] = useState<ExportKind>(initialExportKind ?? 'tonight');
   const [posterMode, setPosterMode] = useState<'length' | 'style'>(initialMode);
   const [columns, setColumns] = useState<3 | 4>(3);
   const [format, setFormat] = useState<SongbookFormat>('3:4');
@@ -132,7 +154,7 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
 
   const featuredPool = useMemo(() => singer.songs.filter((s) => s.isFeatured), [singer.songs]);
   const newPool = useMemo(() => singer.songs.filter((s) => s.isNew), [singer.songs]);
-  const filteredPool = filteredSongs && filteredSongs.length > 0 ? filteredSongs : singer.songs;
+  const filteredPool = filteredSongs ?? singer.songs;
 
   const songs = useMemo(
     () => (onlyNew ? newPool : singer.songs),
@@ -141,11 +163,45 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
 
   const tonightSongs = useMemo(() => {
     void shuffleSeed;
-    if (tonightPreset === 'featured' && featuredPool.length) return featuredPool.slice(0, 12);
-    if (tonightPreset === 'new' && newPool.length) return newPool.slice(0, 12);
+    if (tonightPreset === 'featured') return featuredPool.slice(0, 12);
+    if (tonightPreset === 'new') return newPool.slice(0, 12);
     if (tonightPreset === 'filtered') return filteredPool.slice(0, 12);
     return sampleSongs(singer.songs, 12);
   }, [tonightPreset, featuredPool, newPool, filteredPool, singer.songs, shuffleSeed]);
+
+  // Sync mode/kind on open transition and invalidate in-flight full-poster exports when closing.
+  useEffect(() => {
+    const wasOpen = prevOpenRef.current;
+    prevOpenRef.current = open;
+    if (open && !wasOpen) {
+      setPosterMode(initialMode);
+      if (initialExportKind) {
+        setExportKind(initialExportKind);
+      }
+      setCopiedOk(false);
+    } else if (!open && wasOpen) {
+      exportJobRef.current += 1;
+      setExporting(null);
+    }
+  }, [open, initialMode, initialExportKind]);
+
+  // Escape-to-close + background scroll lock while open.
+  useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.documentElement.style.overflow;
+    document.documentElement.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !bookBusy) {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.documentElement.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open, onClose, bookBusy]);
 
   const shareUrl = useMemo(() => songbookUrl(singer.id, slug), [singer.id, slug]);
   const hostText = useMemo(() => {
@@ -249,13 +305,24 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
     return Array.from(map.entries());
   }, [exportKind, songs]);
 
-  // Render Canvas Tonight Pocket Card cleanly (keeping previous preview visible during batch swaps)
+  // Render Canvas Tonight Pocket Card cleanly (invalidation prevents downloading stale presets)
   useEffect(() => {
     if (!open || exportKind !== 'tonight') return;
     const taskId = ++cardTaskRef.current;
     const controller = new AbortController();
-    setCardBusy(true);
     setCardError(false);
+
+    if (tonightSongs.length === 0) {
+      if (cardUrlRef.current) {
+        URL.revokeObjectURL(cardUrlRef.current);
+        cardUrlRef.current = null;
+      }
+      setCardResult(null);
+      setCardBusy(false);
+      return () => controller.abort();
+    }
+
+    setCardBusy(true);
 
     const tracks = tonightSongs.map((s) => ({ title: s.title, artist: s.artist }));
     const cardTitle = defaultTonightTitle(singer, tonightPreset);
@@ -273,15 +340,19 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
       .then((res) => {
         if (controller.signal.aborted || cardTaskRef.current !== taskId) return;
         const nextUrl = URL.createObjectURL(res.blob);
-        setCardResult((prev) => {
-          if (prev) URL.revokeObjectURL(prev.url);
-          return { url: nextUrl, blob: res.blob, width: res.width, height: res.height };
-        });
+        if (cardUrlRef.current) URL.revokeObjectURL(cardUrlRef.current);
+        cardUrlRef.current = nextUrl;
+        setCardResult({ url: nextUrl, blob: res.blob, width: res.width, height: res.height });
         setCardBusy(false);
       })
       .catch((err) => {
         if (controller.signal.aborted || cardTaskRef.current !== taskId) return;
         if (err instanceof DOMException && err.name === 'AbortError') return;
+        if (cardUrlRef.current) {
+          URL.revokeObjectURL(cardUrlRef.current);
+          cardUrlRef.current = null;
+        }
+        setCardResult(null);
         setCardError(true);
         setCardBusy(false);
       });
@@ -289,13 +360,17 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
     return () => controller.abort();
   }, [open, exportKind, singer, tonightSongs, tonightPreset, shareUrl, hostText, volume]);
 
-  // Cleanup Blob URL on unmount
+  // Cleanup Blob URL and copied timer reliably on unmount
   useEffect(
     () => () => {
-      setCardResult((prev) => {
-        if (prev) URL.revokeObjectURL(prev.url);
-        return null;
-      });
+      if (cardUrlRef.current) {
+        URL.revokeObjectURL(cardUrlRef.current);
+        cardUrlRef.current = null;
+      }
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = null;
+      }
     },
     []
   );
@@ -325,61 +400,95 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
     };
   }, [open, exportKind, posterMode, columns, showNotice, showArtist, onlyNew, songs.length, visibleUsedBadges, showNewTag, showFeaturedTag]);
 
+  const fullPosterRatio = useMemo(
+    () => computeSafePosterPixelRatio(POSTER_WIDTH, posterHeight),
+    [posterHeight]
+  );
+
   const handleDownload = async () => {
     if (exporting) return;
+    const safeName = sanitizeFilename(singer.name, singer.id);
     if (exportKind === 'tonight') {
-      if (!cardResult) return;
+      if (cardBusy || !cardResult || tonightSongs.length === 0) return;
       const link = document.createElement('a');
-      link.download = `${singer.name}_今夜小卡_${tonightSongs.length}首.png`;
+      link.download = `${safeName}_今夜小卡_${tonightSongs.length}首.png`;
       link.href = cardResult.url;
       link.click();
       onNotify(`今夜小卡已下载（${cardResult.width}×${cardResult.height} 圆角 PNG）`);
       return;
     }
-    if (!posterRef.current) return;
+    if (!posterRef.current || songs.length === 0) return;
+    const jobId = ++exportJobRef.current;
+    const node = posterRef.current;
+    const { ratio, downscaled } = computeSafePosterPixelRatio(POSTER_WIDTH, node.scrollHeight || posterHeight);
     setExporting('download');
     try {
-      const dataUrl = await toPng(posterRef.current, {
+      const dataUrl = await toPng(node, {
         ...posterOptions,
+        pixelRatio: ratio,
         backgroundColor: singer.theme.bgPage,
       });
+      if (exportJobRef.current !== jobId) return;
+      if (!dataUrl || dataUrl === 'data:,' || dataUrl.length < 128) {
+        throw new Error('Empty poster output');
+      }
       const link = document.createElement('a');
       const modeTag = posterMode === 'style' ? '风格版' : '字数版';
-      link.download = `${singer.name}_歌单_${modeTag}_${songs.length}首.png`;
+      link.download = `${safeName}_歌单_${modeTag}_${songs.length}首.png`;
       link.href = dataUrl;
       link.click();
-      onNotify(`歌单长图已下载（${songs.length} 首）`);
+      onNotify(
+        downscaled
+          ? `歌单长图已下载（${songs.length} 首，受浏览器画布面积上限自动按 ${ratio}× 导出；如需最高清推荐改用「自动分页套图」）`
+          : `歌单长图已下载（${songs.length} 首）`
+      );
     } catch (err) {
+      if (exportJobRef.current !== jobId) return;
       console.error(err);
-      onNotify('图片生成失败，请重试');
+      onNotify('图片生成失败（曲目较多时建议改用「自动分页套图」）');
     } finally {
-      setExporting(null);
+      if (exportJobRef.current === jobId) setExporting(null);
     }
   };
 
   const handleCopyImage = async () => {
     if (exporting) return;
+    if (exportKind === 'tonight' && (cardBusy || !cardResult || tonightSongs.length === 0)) return;
+    if (exportKind === 'full' && (!posterRef.current || songs.length === 0)) return;
+    const jobId = ++exportJobRef.current;
     setExporting('copy');
     try {
-      let blob: Blob | null = null;
       if (exportKind === 'tonight') {
-        blob = cardResult?.blob ?? null;
+        const blob = cardResult?.blob;
+        if (!blob || blob.size === 0) throw new Error('Empty blob');
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
       } else if (posterRef.current) {
-        blob = await toBlob(posterRef.current, {
+        const node = posterRef.current;
+        const { ratio } = computeSafePosterPixelRatio(POSTER_WIDTH, node.scrollHeight || posterHeight);
+        const blobPromise = toBlob(node, {
           ...posterOptions,
+          pixelRatio: ratio,
           backgroundColor: singer.theme.bgPage,
+        }).then((blob) => {
+          if (!blob || blob.size === 0) throw new Error('Empty blob');
+          return blob;
         });
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobPromise })]);
       }
-      if (!blob) throw new Error('Empty blob');
-      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      if (exportJobRef.current !== jobId) return;
       setCopiedOk(true);
       onNotify('图片已复制到剪贴板，可直接粘贴到抖音 / B 站 / QQ / 微信');
-      window.setTimeout(() => setCopiedOk(false), 2000);
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = window.setTimeout(() => {
+        copiedTimerRef.current = null;
+        setCopiedOk(false);
+      }, 2000);
     } catch (err) {
+      if (exportJobRef.current !== jobId) return;
       console.error(err);
       onNotify('当前浏览器限制剪贴板写入图片，请直接点击「下载 PNG」');
     } finally {
-      setExporting(null);
+      if (exportJobRef.current === jobId) setExporting(null);
     }
   };
 
@@ -434,7 +543,10 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
     );
   };
 
-  const actionDisabled = Boolean(exporting) || (exportKind === 'tonight' && !cardResult);
+  const actionDisabled =
+    Boolean(exporting) ||
+    (exportKind === 'tonight' && (cardBusy || !cardResult || tonightSongs.length === 0)) ||
+    (exportKind === 'full' && songs.length === 0);
 
   return (
     <AnimatePresence>
@@ -458,7 +570,7 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
           >
             {/* Top Controls Bar (solid warm paper surface, zero backdrop-blur jank) */}
             <div className="relative flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-[var(--hairline)] bg-white px-3 py-3 sm:pr-14 sm:pl-5">
-              <fieldset disabled={bookBusy} className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
+              <fieldset disabled={bookBusy || Boolean(exporting)} className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
                 <div className="mr-9 inline-flex rounded-full bg-black/[0.06] p-0.5 text-[12px] font-medium whitespace-nowrap sm:mr-0">
                   <button
                     type="button"
@@ -814,7 +926,13 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
               {exportKind === 'tonight' ? (
                 <div className="flex min-h-[340px] flex-col items-center justify-center gap-3">
                   <div className="relative flex items-center justify-center">
-                    {cardResult ? (
+                    {tonightSongs.length === 0 ? (
+                      <p role="status" className="text-[13px] text-[var(--text-secondary)]">
+                        {tonightPreset === 'filtered'
+                          ? '当前筛选条件下没有可导出的曲目，请调整筛选或切换为「随机 12 首」'
+                          : '当前分类暂无曲目可导出'}
+                      </p>
+                    ) : cardResult ? (
                       <img
                         src={cardResult.url}
                         alt={`${singer.name} 今夜小卡预览`}

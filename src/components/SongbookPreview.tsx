@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useIsPresent } from 'framer-motion';
 import { Archive, ChevronLeft, ChevronRight, Copy, Download, Loader2 } from 'lucide-react';
+import { throwIfSignalAborted } from '../../shared/abort';
+import { sanitizeFilename } from '../../shared/canvasUtils';
 import { MiniZip } from '../../shared/miniZip';
 import { paginateSongbook, songbookLayouts } from '../../shared/songbookPagination';
 import { drawSongbookPage, loadSongbookAssets, songbookPng, type SongbookOptions } from '../../shared/songbookCanvas';
@@ -97,7 +99,7 @@ export function SongbookPreview({ options, shareUrl, onBusy }: Props) {
     setJob(kind);
     setProgress(1);
     onBusy(true);
-    const base = singer.name.replace(/[\\/:*?"<>|]/g, '_') + '_歌单套图';
+    const base = sanitizeFilename(singer.name, singer.id) + '_歌单套图';
     const pad = (n: number) => String(n).padStart(Math.max(2, String(total).length), '0');
     const filename = (n: number) => `${base}_${pad(n)}of${pad(total)}.png`;
     try {
@@ -107,7 +109,7 @@ export function SongbookPreview({ options, shareUrl, onBusy }: Props) {
         if (!signal.aborted) setNotice('本页已复制到剪贴板');
       } else if (kind === 'page' || total === 1) {
         const blob = await songbookPng(preview);
-        signal.throwIfAborted();
+        throwIfSignalAborted(signal);
         download(blob, filename(index + 1));
         setNotice('本页 PNG 已下载');
       } else {
@@ -115,16 +117,16 @@ export function SongbookPreview({ options, shareUrl, onBusy }: Props) {
         const buffer = document.createElement('canvas');
         try {
           for (let i = 0; i < total; i++) {
-            signal.throwIfAborted();
+            throwIfSignalAborted(signal);
             setProgress(i + 1);
             await new Promise(resolve => window.setTimeout(resolve, 0));
-            signal.throwIfAborted();
+            throwIfSignalAborted(signal);
             drawSongbookPage(buffer, options, pages, i, assets);
             const blob = await songbookPng(buffer);
-            signal.throwIfAborted();
+            throwIfSignalAborted(signal);
             await zip.add(filename(i + 1), blob);
           }
-          signal.throwIfAborted();
+          throwIfSignalAborted(signal);
           download(zip.finish(), `${base}_共${total}页.zip`);
           setNotice(`已打包下载 ${total} 页歌单`);
         } finally {

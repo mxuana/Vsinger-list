@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, Copy, FastForward, RotateCw, Shuffle, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Copy, FastForward, RotateCw, Shuffle, X } from 'lucide-react';
 import { copyToClipboard } from '../../shared/clipboard';
 import { formatSongCommand, getSongPrices } from '../../shared/songs';
 import type { SingerProfile, SongItem } from '../types';
@@ -223,7 +223,7 @@ export function RandomPickModal({
 
     const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
     const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
-    const mode: 'mobile' | 'desktop' = vw < 768 ? 'mobile' : 'desktop';
+    const mode: 'mobile' | 'desktop' = vw < 768 || vh < 560 ? 'mobile' : 'desktop';
     setShortScreen(vh < 640);
 
     let reelItems: SongItem[] = [];
@@ -277,9 +277,28 @@ export function RandomPickModal({
     lastWinnerRef.current = null;
   }, [singer.id]);
 
-  // Esc key closes modal
+  // Invalidate active round if catalog hot-reloads and removes the winner (or empties the pool)
+  useEffect(() => {
+    if (!open || !round) return;
+    const valid = pool.some((s) => s.id === round.winner.id);
+    if (!valid) {
+      stopAnimations();
+      clearTileHighlights();
+      spinningLockRef.current = false;
+      if (pool.length === 0) {
+        setRound(null);
+        onClose();
+      } else {
+        startRound();
+      }
+    }
+  }, [open, pool, round, stopAnimations, clearTileHighlights, startRound, onClose]);
+
+  // Esc key closes modal + lock background scroll
   useEffect(() => {
     if (!open) return;
+    const prevOverflow = document.documentElement.style.overflow;
+    document.documentElement.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -287,14 +306,17 @@ export function RandomPickModal({
       }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      document.documentElement.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
   }, [open, onClose]);
 
   // Reveal immediately if orientation/viewport crosses breakpoint mid-spin
   useEffect(() => {
     if (!open || !round || phase !== 'spinning') return;
     const onResize = () => {
-      const nextMode = window.innerWidth < 768 ? 'mobile' : 'desktop';
+      const nextMode = window.innerWidth < 768 || window.innerHeight < 560 ? 'mobile' : 'desktop';
       if (nextMode !== round.mode) finishRound(round);
     };
     window.addEventListener('resize', onResize);
@@ -450,10 +472,13 @@ export function RandomPickModal({
 
   async function handleCopyWinner() {
     if (!round) return;
-    const ok = await copyToClipboard(command, modalBoxRef.current);
+    const activeRunId = round.runId;
+    const cmdToCopy = command;
+    const ok = await copyToClipboard(cmdToCopy, modalBoxRef.current);
+    if (runIdRef.current !== activeRunId) return;
     if (ok) {
       setCopyState('done');
-      onNotify(`已复制「${command}」`);
+      onNotify(`已复制「${cmdToCopy}」`);
     } else {
       setCopyState('manual');
     }
@@ -485,7 +510,7 @@ export function RandomPickModal({
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.975 }}
             transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
-            className={`relative z-10 flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-3xl bg-[#FBF9F6] shadow-2xl ring-1 ring-black/10 ${
+            className={`sea-dialog relative z-10 flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-3xl bg-[#FBF9F6] shadow-2xl ring-1 ring-black/10 ${
               round.mode === 'mobile' ? 'max-w-[420px]' : 'max-w-[1120px]'
             }`}
             style={{ backgroundColor: singer.theme.bgPage }}
@@ -494,7 +519,7 @@ export function RandomPickModal({
             <div className="flex items-center justify-between gap-3 border-b border-[var(--hairline)] bg-white/85 px-5 py-3.5">
               <div>
                 <h2 className="font-display-serif flex items-center gap-2 text-[17px] font-semibold text-[var(--text-primary)]">
-                  <Shuffle className="h-4 w-4" style={{ color: singer.theme.accent }} />
+                  <Shuffle className="h-4 w-4" style={{ color: `var(--ty-rose, ${singer.theme.accent})` }} />
                   <span>随机点歌</span>
                 </h2>
                 <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
@@ -515,7 +540,7 @@ export function RandomPickModal({
             </div>
 
             {/* Stage */}
-            <div className="flex-1 overflow-hidden px-4 py-4 sm:px-6 sm:py-5">
+            <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
               {round.mode === 'mobile' ? (
                 <div className="relative mx-auto w-full overflow-hidden rounded-2xl border border-black/[0.06] bg-white/70" style={{ height: reelViewportH }}>
                   {/* Central fixed lens highlight */}
@@ -527,8 +552,8 @@ export function RandomPickModal({
                       boxShadow: `inset 0 0 0 ${phase === 'revealed' ? '1.5px' : '1px'} ${singer.theme.accent}${phase === 'revealed' ? 'AA' : '44'}`,
                     }}
                   >
-                    <span className="text-[16px] font-semibold" style={{ color: singer.theme.accent }}>›</span>
-                    <span className="text-[16px] font-semibold" style={{ color: singer.theme.accent }}>‹</span>
+                    <ChevronRight className="h-4 w-4" style={{ color: `var(--ty-rose, ${singer.theme.accent})` }} />
+                    <ChevronLeft className="h-4 w-4" style={{ color: `var(--ty-rose, ${singer.theme.accent})` }} />
                   </div>
 
                   {/* Single GPU-translated reel track */}

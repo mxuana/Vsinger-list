@@ -4,9 +4,22 @@ import { after, before, test } from 'node:test';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { accountsSQL, catalogSQL } from '../scripts/bootstrap-d1.mjs';
 
+import { build } from 'vite';
+
+// Bundle current sources in memory so local tests never run stale build output.
+const bundle = await build({
+  configFile: false,
+  logLevel: 'error',
+  build: {
+    write: false, target: 'es2022', minify: false,
+    lib: { entry: 'worker/index.ts', formats: ['es'], fileName: 'index' },
+  },
+});
+export const workerScript = (Array.isArray(bundle) ? bundle[0] : bundle).output[0].code;
+
 const fixture = {
   modules: true,
-  scriptPath: '.wrangler/test/index.js',
+  script: workerScript,
   compatibilityDate: '2026-01-01',
   serviceBindings: { ASSETS: (r: Request) => new Response('viewer ' + new URL(r.url).pathname) },
 };
@@ -242,6 +255,11 @@ test('PUT /api/studio/stage rejects invalid indices, duplicates, invalid mask, w
     assert.equal(res.status, 400, JSON.stringify(state));
   }
 
+  const stale = await moxyClient.req('PUT', 'studio/stage', {
+    ...base, expectedRev: current.rev + 1, state: invalidStates[1],
+  });
+  assert.equal(stale.status, 409);
+
   // Oversized request (> 4096 bytes) rejected with 413
   const huge = JSON.stringify({ ...base, pad: 'x'.repeat(4200), state: { m: null, b: null } });
   const oversized = await moxyClient.req('PUT', 'studio/stage', huge);
@@ -291,6 +309,12 @@ test('stage_rebase trigger remaps song indices on reorder/delete/restore and del
   assert.equal(afterRebase.state.b.q[6], -1);
   assert.equal(updatedSongs[afterRebase.state.b.q[7]].id, trackedIds[2]);
 
+  const markMissing = await moxyClient.req('PUT', 'studio/stage', {
+    expectedRev: afterRebase.rev, version: afterRebase.version,
+    state: { ...afterRebase.state, b: { ...afterRebase.state.b, mask: 1 | (1 << 6) } },
+  });
+  assert.equal(markMissing.status, 400);
+
   // Server allows preserving existing -1 slot while advancing marathon progress
   const keepMissing = await moxyClient.req('PUT', 'studio/stage', {
     expectedRev: afterRebase.rev,
@@ -338,6 +362,22 @@ test('stage_rebase trigger remaps song indices on reorder/delete/restore and del
     1
   );
 
+  const empty = await tempClient.req('POST', 'me/profile', {
+    expectedVersion: tempPub.data.version, profile: { ...tempPub.data.profile, songs: [] },
+  });
+  assert.equal(empty.status, 200);
+  const rebased = (await tempClient.req('GET', 'studio/stage')).data;
+  assert.deepEqual(rebased.state.m.q, [-1]);
+  assert.equal(rebased.state.b, null);
+  const cleared = await tempClient.req('PUT', 'studio/stage', {
+    expectedRev: rebased.rev, version: rebased.version, state: { m: null, b: null },
+  });
+  assert.equal(cleared.status, 200);
+  assert.equal((await tempClient.req('POST', 'me/profile', {
+    expectedVersion: empty.data.version, profile: tempPub.data.profile,
+  })).status, 200);
+  assert.deepEqual((await tempClient.req('GET', 'studio/stage')).data.state, { m: null, b: null });
+
   const delRes = await adminClient.req('POST', `admin/singers/${created.id}/delete`, {
     confirmName: '舞台级联测试主播',
   });
@@ -346,4 +386,33 @@ test('stage_rebase trigger remaps song indices on reorder/delete/restore and del
     await db.prepare('SELECT COUNT(*) AS n FROM live_stage WHERE singer_id=?').bind(created.id).first<number>('n'),
     0
   );
+});
+
+test('a stage writer returns its own snapshot even when a second update immediately follows', async () => {
+  const { req } = await connect(koi);
+  const db = await mf.getD1Database('DB');
+  const current = (await req('GET', 'studio/stage')).data;
+  const state = { m: { q: [0], i: 0, skip: [], start: 0, end: null, live: true }, b: null };
+  // Force a deterministic intervening revision before a separate SELECT could run.
+  await db.prepare(`CREATE TRIGGER overwrite_stage AFTER INSERT ON live_stage WHEN NEW.singer_id='koi'
+    BEGIN UPDATE live_stage SET rev=rev+1, state='{"m":null,"b":null}', updated_at=1 WHERE singer_id='koi'; END`).run();
+  try {
+    const result = await req('PUT', 'studio/stage', { expectedRev: current.rev, version: current.version, state });
+    assert.equal(result.status, 200);
+    assert.equal(result.data.rev, current.rev + 1);
+    assert.deepEqual(result.data.state, state);
+    assert.ok(result.data.updatedAt > 1);
+    const next = (await req('GET', 'studio/stage')).data;
+    assert.equal(next.rev, current.rev + 2);
+    assert.equal(next.state.m, null);
+    const writers = await Promise.all([0, 1].map(i => req('PUT', 'studio/stage', {
+      expectedRev: next.rev, version: next.version, state: { ...state, m: { ...state.m, i } },
+    })));
+    assert.deepEqual(writers.map(w => w.status).sort(), [200, 409]);
+    const winner = writers.findIndex(w => w.status === 200);
+    assert.equal(writers[winner].data.state.m.i, winner);
+    assert.equal(writers[winner].data.rev, next.rev + 1);
+  } finally {
+    await db.exec('DROP TRIGGER overwrite_stage');
+  }
 });

@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BILI_BADGE_META } from '../../../shared/badges';
 import type { AvatarRequest } from '../../../shared/qrArt';
-import { getSongPrices, priceLabel } from '../../../shared/songs';
+import {
+  getSongPrices,
+  getUniversalGiftSignature,
+  priceLabel,
+  songPriceSignature,
+} from '../../../shared/songs';
 import {
   buildTrioUrl,
   pickTrio,
@@ -206,6 +211,11 @@ export function TrioWidget({
     return { picked: songs, qrUrl: nextUrl };
   }, [singer.id, singer.songs, slot, url]);
 
+  const universalGiftSignature = useMemo(
+    () => (singer.hideGiftIconsByDefault ? getUniversalGiftSignature(singer.songs) : null),
+    [singer.hideGiftIconsByDefault, singer.songs]
+  );
+
   const [washA, washB, washC] = singer.theme.causticColors;
   const cardBackground = `
     radial-gradient(circle at 10% 14%, ${washA}94 0%, transparent 48%),
@@ -261,7 +271,10 @@ export function TrioWidget({
           {picked.length > 0 ? (
             picked.map((song, idx) => {
               const tags = getSongPrices(song);
-              const giftText = priceLabel(song);
+              const isUniversalGift = Boolean(
+                universalGiftSignature && songPriceSignature(song) === universalGiftSignature
+              );
+              const giftText = isUniversalGift ? '' : priceLabel(song);
               const badgeMeta = tags.length > 0 ? BILI_BADGE_META[tags[0].type] : null;
               return (
                 <div
@@ -336,7 +349,7 @@ export function TrioWidget({
                     >
                       {giftText}
                     </span>
-                  ) : (
+                  ) : tags.length === 0 ? (
                     <span
                       style={{
                         flexShrink: 0,
@@ -350,7 +363,7 @@ export function TrioWidget({
                     >
                       免费
                     </span>
-                  )}
+                  ) : null}
                 </div>
               );
             })

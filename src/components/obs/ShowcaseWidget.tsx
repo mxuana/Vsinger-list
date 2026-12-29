@@ -2,7 +2,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { Disc3, Sparkles, Star } from 'lucide-react';
 import { BILI_BADGE_META } from '../../../shared/badges';
 import type { AvatarRequest } from '../../../shared/qrArt';
-import { formatSongCommand, getSongPrices, priceLabel } from '../../../shared/songs';
+import {
+  formatSongCommand,
+  getSongPrices,
+  getUniversalGiftSignature,
+  priceLabel,
+  songPriceSignature,
+} from '../../../shared/songs';
 import type { SingerProfile, SongItem } from '../../types';
 import { QrArtBox } from './QrArtBox';
 
@@ -23,9 +29,23 @@ interface PoolBucket {
   cursor: number;
 }
 
+function deterministicShuffle(items: readonly SongItem[]): SongItem[] {
+  if (items.length <= 2) return [...items];
+  const scored = items.map((song, idx) => {
+    let h = 0x811c9dc5 ^ idx;
+    for (let i = 0; i < song.id.length; i++) {
+      h = Math.imul(h ^ song.id.charCodeAt(i), 0x01000193);
+    }
+    return { song, key: h >>> 0 };
+  });
+  scored.sort((a, b) => a.key - b.key);
+  return scored.map((entry) => entry.song);
+}
+
 /**
  * Builds an interleaved showcase rotation across Featured / New / Free pools.
  * - Skips empty pools automatically.
+ * - Deterministically shuffles each pool so large catalogs rotate beyond short titles.
  * - Falls back to the full catalog when all three pools are empty.
  * - Avoids placing the same song in adjacent slots (including wrap-around).
  */
@@ -38,19 +58,19 @@ export function buildShowcaseQueue(songs: readonly SongItem[]): ShowcaseEntry[] 
     {
       pool: 'featured',
       poolLabel: '代表作',
-      items: songs.filter((s) => Boolean(s.isFeatured)),
+      items: deterministicShuffle(songs.filter((s) => Boolean(s.isFeatured))),
       cursor: 0,
     },
     {
       pool: 'new',
       poolLabel: '新学',
-      items: songs.filter((s) => Boolean(s.isNew)),
+      items: deterministicShuffle(songs.filter((s) => Boolean(s.isNew))),
       cursor: 0,
     },
     {
       pool: 'free',
       poolLabel: '免费可点',
-      items: songs.filter((s) => getSongPrices(s).length === 0),
+      items: deterministicShuffle(songs.filter((s) => getSongPrices(s).length === 0)),
       cursor: 0,
     },
   ];
@@ -60,7 +80,7 @@ export function buildShowcaseQueue(songs: readonly SongItem[]): ShowcaseEntry[] 
     active.push({
       pool: 'all',
       poolLabel: '歌单推荐',
-      items: [...songs],
+      items: deterministicShuffle(songs),
       cursor: 0,
     });
   }
@@ -76,7 +96,7 @@ export function buildShowcaseQueue(songs: readonly SongItem[]): ShowcaseEntry[] 
   }
 
   const maxBucketLen = Math.max(...active.map((b) => b.items.length));
-  const targetSteps = Math.min(Math.max(maxBucketLen * active.length, active.length * 2), 180);
+  const targetSteps = Math.min(Math.max(maxBucketLen * active.length, active.length * 2), 2_400);
   const queue: ShowcaseEntry[] = [];
 
   for (let step = 0; step < targetSteps; step++) {
@@ -161,8 +181,16 @@ export function ShowcaseWidget({
     ${singer.theme.bgPage}EC
   `;
 
+  const universalGiftSignature = useMemo(
+    () => (singer.hideGiftIconsByDefault ? getUniversalGiftSignature(singer.songs) : null),
+    [singer.hideGiftIconsByDefault, singer.songs]
+  );
   const tags = current ? getSongPrices(current.song) : [];
-  const giftText = current ? priceLabel(current.song) : '';
+  const isUniversalGift = Boolean(
+    current && universalGiftSignature && songPriceSignature(current.song) === universalGiftSignature
+  );
+  const giftText = current && !isUniversalGift ? priceLabel(current.song) : '';
+  const showFreePill = Boolean(current && tags.length === 0 && current.pool !== 'free');
   const firstBadgeMeta = tags.length > 0 ? BILI_BADGE_META[tags[0].type] : null;
   const copyPrefix = singer.copyPrefix || '点歌 ';
   const commandText = current
@@ -301,7 +329,7 @@ export function ShowcaseWidget({
                 >
                   {giftText}
                 </span>
-              ) : (
+              ) : showFreePill ? (
                 <span
                   style={{
                     fontSize: 11,
@@ -314,7 +342,7 @@ export function ShowcaseWidget({
                 >
                   免费
                 </span>
-              )}
+              ) : null}
             </div>
 
             <div

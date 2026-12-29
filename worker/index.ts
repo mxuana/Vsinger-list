@@ -1,6 +1,7 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import type { SingerProfile } from '../src/types';
-import { canonicalSlug, hostSlug, singerVolume } from '../shared/singerUrl';
+import { canonicalSlug, hostSlug, isViewerSlug, singerVolume } from '../shared/singerUrl';
+import { avatarProxyUrl } from '../shared/canvasUtils';
 import studio from './generated/studioBundle';
 import { context, json, privateHeaders, type Context, type Session } from './auth';
 import { blank, check, HttpError, normalize } from './profile';
@@ -35,22 +36,15 @@ function escapeHtml(value: string) {
 }
 
 async function serveViewerHtml(request: Request, env: Env, url: URL) {
-  const assetRes = await env.ASSETS.fetch(
-    new Request(new URL('/', request.url), { method: request.method === 'HEAD' ? 'HEAD' : 'GET' })
-  );
-  if (
-    request.method !== 'GET' ||
-    !env.DB ||
-    !assetRes.ok ||
-    !assetRes.headers.get('content-type')?.includes('text/html')
-  ) {
-    return assetRes;
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
   }
   const slug = hostSlug(url.hostname);
-  if (!slug) return assetRes;
+  const asset = () => env.ASSETS.fetch(new Request(new URL('/', request.url), { method: 'GET' }));
+  const production = url.hostname.replace(/\.$/, '').endsWith('.vsinglist.top');
+  if (!slug || (!env.DB && (!production || isViewerSlug(slug)))) return asset();
 
-  const meta = await env.DB
-    .prepare(
+  const meta = await env.DB?.prepare(
       `SELECT id,
         json_extract(profile,'$.name') AS name,
         json_extract(profile,'$.subtitle') AS subtitle,
@@ -67,10 +61,16 @@ async function serveViewerHtml(request: Request, env: Env, url: URL) {
       bio: string | null;
       avatar: string | null;
       songCount: number | null;
-    }>()
-    .catch(() => null);
-  if (!meta?.name) return assetRes;
-
+    }>();
+  if (!meta && production) {
+    return new Response('<!doctype html><html lang="zh"><meta charset="utf-8"><title>歌单不存在</title><h1>未找到该歌单</h1></html>', {
+      status: 404, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
+    });
+  }
+  const assetRes = await asset();
+  if (!meta?.name || !assetRes.ok || !assetRes.headers.get('content-type')?.includes('text/html')) {
+    return assetRes;
+  }
   const html = await assetRes.text();
   if (!html.includes('</head>')) {
     return new Response(html, { status: assetRes.status, headers: assetRes.headers });
@@ -81,14 +81,14 @@ async function serveViewerHtml(request: Request, env: Env, url: URL) {
   const ogTitle = count > 0 ? `${meta.name} · 专属歌单（${count} 首）` : pageTitle;
   const descParts = [meta.subtitle, meta.bio].map((s) => s?.trim()).filter(Boolean);
   const description = descParts.length
-    ? descParts.join(' · ').slice(0, 140)
+    ? Array.from(descParts.join(' · ')).slice(0, 140).join('')
     : `${meta.name} 的白昼声场专属歌单，点击歌名一键复制点歌指令。`;
   const canonicalUrl = `${url.origin}/`;
   const avatar = meta.avatar?.trim() || '';
   const ogImage = avatar.startsWith('/avatars/')
     ? `${url.origin}${avatar}`
     : /^https:\/\//i.test(avatar)
-      ? `${url.origin}/api/avatar/${encodeURIComponent(meta.id)}`
+      ? `${url.origin}${avatarProxyUrl(meta.id, avatar)}`
       : '';
 
   const tags = [
@@ -104,11 +104,13 @@ async function serveViewerHtml(request: Request, env: Env, url: URL) {
   ].join('\n    ');
 
   const injected = html
-    .replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtml(pageTitle)}</title>`)
-    .replace('</head>', `    ${tags}\n  </head>`);
+    .replace(/<title>[\s\S]*?<\/title>/i, () => `<title>${escapeHtml(pageTitle)}</title>`)
+    .replace('</head>', () => `    ${tags}\n  </head>`);
 
   const headers = new Headers(assetRes.headers);
   headers.delete('content-length');
+  headers.delete('etag');
+  headers.delete('last-modified');
   headers.set('content-type', 'text/html; charset=utf-8');
   headers.set('cache-control', 'no-cache, no-store, must-revalidate');
   return new Response(injected, { status: assetRes.status, headers });
@@ -124,8 +126,8 @@ async function catalog(db: D1Database | undefined, url: URL) {
     .prepare('SELECT rowid,id,version' + (full ? ',profile' : '') + ' FROM singers WHERE slug=?')
     .bind(slug)
     .first<{ rowid: number; id: string; version: number; profile: string }>();
-  // Unseeded local D1 can use the same static fallback as the Vite preview.
-  if (!row) return json(empty, host === null ? 200 : 404);
+  // A bound database is authoritative even for query-selected singers.
+  if (!row) return json(empty, 404);
   const version = row.id + '.' + row.version;
   const volume = singerVolume(row.id, row.rowid);
   if (!full) return json({ version, volume });
@@ -208,14 +210,15 @@ async function accounts(c: Context, user: Session, path: string, write: boolean,
   check(account, '账号不存在', 404);
   const rotate = self || match![2] === 'rotate';
   const secret = randomKey().slice(0, rotate ? 32 : 24);
-  await db.batch([
+  const [updated] = await db.batch([
     rotate
       ? sql('UPDATE entry_keys SET digest=? WHERE account_id=?', await digest(secret), account.id)
       : sql('UPDATE accounts SET password_hash=? WHERE id=?', await hashPassword(secret), account.id),
-    sql('DELETE FROM sessions WHERE account_id=?', account.id),
-    c.clearAttempts(account.id),
     audit(user.id, rotate ? '轮换入口' : '重置密码', target),
+    sql('DELETE FROM sessions WHERE account_id=? AND changes()>0', account.id),
+    c.clearAttempts(account.id),
   ]);
+  check(updated.meta.changes > 0, '账号不存在或入口已失效', 404);
   return json(rotate ? { url: 'https://' + account.host + '/' + secret } : { password: secret });
 }
 
@@ -275,7 +278,14 @@ async function edit(c: Context, user: Session, id: string, action: string, write
     body.expectedVersion,
     user.digest
   ).run();
-  check(updated.meta.changes, '已有更新，请保留本地修改并重新载入最新版本', 409);
+  if (!updated.meta.changes) {
+    const alive = await sql(
+      'SELECT 1 FROM sessions WHERE digest=? AND expires>unixepoch()',
+      user.digest
+    ).first();
+    check(alive, '登录已过期，请重新打开入口', 401);
+    check(false, '已有更新，请保留本地修改并重新载入最新版本', 409);
+  }
   return json({ version: body.expectedVersion + 1, profile: JSON.parse(data) });
 }
 
@@ -309,9 +319,9 @@ async function api(request: Request, c: Context, path: string) {
   }
   if (path === '/api/session') {
     if (signIn) return c.login(key, body.password);
-    if (user) return json({ role: user.role, singerId: user.singer_id, csrf: user.csrf });
     const account = await c.entry(key);
     check(account, '请重新打开入口', 401);
+    if (user?.id === account.id) return json({ role: user.role, singerId: user.singer_id, csrf: user.csrf });
     const info = account.singer_id
       ? await c
           .sql(
@@ -322,7 +332,7 @@ async function api(request: Request, c: Context, path: string) {
           )
           .first()
       : { name: '白昼声场' };
-    return json({ info });
+    return json({ info, reauthenticate: user ? true : undefined });
   }
   check(user, '登录已过期，请重新打开入口', 401);
   if (write && path === '/api/avatar-preview') return proxyAvatar(body.avatar, true);
@@ -347,62 +357,74 @@ async function api(request: Request, c: Context, path: string) {
 
 export default {
   async fetch(request: Request, env: Env) {
-    const url = new URL(request.url);
-    const path = url.pathname;
-    if (path.startsWith('/api/')) {
-      try {
-        const avatar = /^\/api\/avatar\/([\w-]+)$/.exec(path);
-        if (request.method === 'GET' && avatar) {
-          // Bundled avatars are local assets and never need a proxy.
-          const src = await env.DB?.prepare("SELECT json_extract(profile,'$.avatar') AS src FROM singers WHERE id=?")
-            .bind(avatar[1]).first<string>('src');
-          check(src && !src.startsWith('/'), '没有外部头像', 404);
-          return await proxyAvatar(src, false);
-        }
-        if (request.method === 'GET' && (path === '/api/catalog' || path === '/api/version')) {
-          return await catalog(env.DB, url);
-        }
-        if (request.method === 'GET' && path === '/api/stage') {
-          check(env.DB, '暂时无法使用', 503);
-          return await readPublicStage(env.DB, url);
-        }
-        if ((request.method === 'GET' || request.method === 'PUT') && path === '/api/studio/stage') {
-          check(env.DB, '暂时无法使用', 503);
-          const c = context(request, env.DB);
-          const user = await c.session();
-          check(user, '登录已过期，请重新打开入口', 401);
-          return request.method === 'GET'
-            ? await readPrivateStage(c, user, url)
-            : await writeStage(request, c, user, url);
-        }
-        if (request.method === 'POST' && path === '/api/wishes') {
-          check(env.DB, '暂时无法使用', 503);
-          return await submitPublicWish(request, env.DB, url);
-        }
-        check(env.DB, '暂时无法使用', 503);
-        return await api(request, context(request, env.DB), path);
-      } catch (e) {
-        if (e instanceof HttpError) return json({ error: e.message }, e.status);
-        if (e instanceof SyntaxError) return json({ error: '数据格式错误' }, 400);
-        return json({ error: '暂时无法完成，请稍后再试' }, 503);
-      }
-    }
-    if (env.DB && request.method === 'GET' && /^\/[a-f0-9]{32}$/.test(path)) {
-      const c = context(request, env.DB);
-      if (await c.entry(path.slice(1)).catch(() => null)) {
-        const challenge = c.challenge();
-        return new Response(studio.replace('__CHALLENGE__', challenge), {
-          headers: {
-            ...privateHeaders,
-            'Content-Type': 'text/html; charset=utf-8',
-            'Set-Cookie': c.cookie('challenge', challenge, 3600),
-            'Content-Security-Policy':
-              "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.loli.net; font-src https://gstatic.loli.net https://fonts.loli.net; img-src 'self' https: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
-          },
-        });
-      }
-    }
-    // Serve the root asset directly (injecting per-singer OG metadata on bound subdomains).
-    return serveViewerHtml(request, env, url);
+    const res = await route(request, env);
+    return request.method === 'HEAD' ? new Response(null, res) : res;
   },
 };
+
+async function route(request: Request, env: Env) {
+  const url = new URL(request.url);
+  const path = url.pathname;
+  if (path.startsWith('/api/')) {
+    try {
+      const avatar = /^\/api\/avatar\/([\w-]+)$/.exec(path);
+      if (request.method === 'GET' && avatar) {
+        // Bundled avatars are local assets and never need a proxy.
+        const boundSlug = hostSlug(url.hostname);
+        const src = boundSlug
+          ? await env.DB?.prepare("SELECT json_extract(profile,'$.avatar') AS src FROM singers WHERE id=? AND slug=?")
+              .bind(avatar[1], boundSlug)
+              .first<string>('src')
+          : await env.DB?.prepare("SELECT json_extract(profile,'$.avatar') AS src FROM singers WHERE id=?")
+              .bind(avatar[1])
+              .first<string>('src');
+        check(src && !src.startsWith('/'), '没有外部头像', 404);
+        return await proxyAvatar(src, false);
+      }
+      const read = request.method === 'GET' || request.method === 'HEAD';
+      if (read && (path === '/api/catalog' || path === '/api/version')) {
+        return await catalog(env.DB, url);
+      }
+      if (read && path === '/api/stage') {
+        check(env.DB, '暂时无法使用', 503);
+        return await readPublicStage(env.DB, url);
+      }
+      if ((request.method === 'GET' || request.method === 'PUT') && path === '/api/studio/stage') {
+        check(env.DB, '暂时无法使用', 503);
+        const c = context(request, env.DB);
+        const user = await c.session();
+        check(user, '登录已过期，请重新打开入口', 401);
+        return request.method === 'GET'
+          ? await readPrivateStage(c, user, url)
+          : await writeStage(request, c, user, url);
+      }
+      if (request.method === 'POST' && path === '/api/wishes') {
+        check(env.DB, '暂时无法使用', 503);
+        return await submitPublicWish(request, env.DB, url);
+      }
+      check(env.DB, '暂时无法使用', 503);
+      return await api(request, context(request, env.DB), path);
+    } catch (e) {
+      if (e instanceof HttpError) return json({ error: e.message }, e.status);
+      if (e instanceof SyntaxError) return json({ error: '数据格式错误' }, 400);
+      return json({ error: '暂时无法完成，请稍后再试' }, 503);
+    }
+  }
+  if (env.DB && request.method === 'GET' && /^\/[a-f0-9]{32}$/.test(path)) {
+    const c = context(request, env.DB);
+    if (await c.entry(path.slice(1)).catch(() => null)) {
+      const challenge = c.challenge();
+      return new Response(studio.replace('__CHALLENGE__', challenge), {
+        headers: {
+          ...privateHeaders,
+          'Content-Type': 'text/html; charset=utf-8',
+          'Set-Cookie': c.cookie('challenge', challenge, 3600),
+          'Content-Security-Policy':
+            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.loli.net; font-src https://gstatic.loli.net https://fonts.loli.net; img-src 'self' https: data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        },
+      });
+    }
+  }
+  // Serve the root asset directly (injecting per-singer OG metadata on bound subdomains).
+  return serveViewerHtml(request, env, url);
+}

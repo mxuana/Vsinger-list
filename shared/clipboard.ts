@@ -15,11 +15,13 @@ export async function copyToClipboard(text: string, container?: HTMLElement | nu
     ta.style.position = 'fixed';
     ta.style.opacity = '0';
     host.appendChild(ta);
-    ta.focus();
-    ta.select();
-    const ok = Boolean(document.execCommand('copy'));
-    host.removeChild(ta);
-    return ok;
+    try {
+      ta.focus();
+      ta.select();
+      return Boolean(document.execCommand('copy'));
+    } finally {
+      host.removeChild(ta);
+    }
   } catch {
     return false;
   }

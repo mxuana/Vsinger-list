@@ -15,7 +15,7 @@ import type { AvatarRequest } from '../../shared/qrArt';
 import { bingoLines } from '../../shared/liveStage';
 import { ObsPanel } from './ObsPanel';
 import { MarathonEditor } from './MarathonEditor';
-import { BingoBoard } from './BingoBoard';
+import { BingoBoard, validBingoMask } from './BingoBoard';
 import { ReleaseReport, type JustPublishedDiff } from './ReleaseReport';
 import { useStage } from './useStage';
 import './tools.css';
@@ -35,6 +35,7 @@ export interface ToolboxProps {
   section: ToolboxSection;
   justPublished?: JustPublishedDiff | null;
   onSelectSection: (section: ToolboxSection) => void;
+  onCatalogVersionChange: (version: string) => Promise<void>;
   onOpenQr: () => void;
   onNotify: (msg: string, kind?: 'ok' | 'err') => void;
 }
@@ -52,6 +53,7 @@ export function Toolbox({
   section,
   justPublished,
   onSelectSection,
+  onCatalogVersionChange,
   onOpenQr,
   onNotify,
 }: ToolboxProps) {
@@ -61,23 +63,24 @@ export function Toolbox({
     version: versionKey,
     canSync: canSyncStage,
     getCsrf,
+    onCatalogVersionChange,
   });
 
-  const posterDeepLink = `${shareUrl}#poster=1`;
+  const posterDeepLink = `${shareUrl}#poster=pages`;
 
   const marathonMeta = useMemo(() => {
     const m = stage.snapshot.state.m;
     if (!m) return '待命 · 支持 1–200 首抽取与大字提词';
-    const done = m.i >= m.q.length;
+    const done = m.end !== null || m.i >= m.q.length;
     return done
-      ? `已完成 ${m.q.length} 首连唱${m.live ? ' · OBS 同步中' : ''}`
+      ? `已结束 · 已唱 ${m.i - m.skip.length} / ${m.q.length} 首${m.live ? ' · OBS 同步中' : ''}`
       : `进行中 ${m.i + 1} / ${m.q.length} 首${m.live ? ' · OBS 同步中' : ' · 仅本地提词'}`;
   }, [stage.snapshot.state.m]);
 
   const bingoMeta = useMemo(() => {
     const b = stage.snapshot.state.b;
     if (!b) return '待命 · 支持明牌与盲盒实时翻牌';
-    const lines = bingoLines(b.mask).length;
+    const lines = bingoLines(validBingoMask(b)).length;
     const modeName = b.mode === 'blind' ? '盲盒' : '明牌';
     return `${modeName}模式 · 已连 ${lines} 线${b.live ? ' · OBS 同步中' : ''}`;
   }, [stage.snapshot.state.b]);
@@ -223,7 +226,7 @@ export function Toolbox({
           <section className="sheet">
             <h2>宣发与图册导出</h2>
             <p className="toolLead">
-              歌单更新后一键产出高清图册、上新战报与扫码纪念卡，直接用于 B 站动态、小红书或粉丝群通知。
+              歌单更新后一键产出高清图册、上新战报与扫码纪念卡，用于社交平台发布或粉丝群通知。
             </p>
 
             <div className="utilityList">

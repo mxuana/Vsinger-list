@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import type { SingerProfile, SongItem } from '../../src/types';
+import { sanitizeFilename } from '../../shared/canvasUtils';
 import { copyToClipboard } from '../../shared/clipboard';
 import { addedSongs } from '../../shared/releaseDiff';
 import { paginateSongbook } from '../../shared/songbookPagination';
@@ -48,7 +49,7 @@ function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = filename;
+  a.download = sanitizeFilename(filename);
   a.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
@@ -81,6 +82,11 @@ export function ReleaseReport({
   const zipAbortRef = useRef<AbortController | null>(null);
   const coverAbortRef = useRef<AbortController | null>(null);
 
+  const diffAbort = useRef<AbortController | null>(null);
+  const diffSequence = useRef(0);
+  const copiedTimer = useRef<number | undefined>(undefined);
+  const [coverError, setCoverError] = useState('');
+
   const availableBaseVersions = useMemo(
     () => history.filter((row) => row.version < currentVersion),
     [history, currentVersion]
@@ -88,14 +94,23 @@ export function ReleaseReport({
 
   const loadSnapshotDiff = useCallback(
     async (version: number) => {
+      diffAbort.current?.abort();
+      const controller = new AbortController();
+      diffAbort.current = controller;
+      const seq = ++diffSequence.current;
+      const stale = () => controller.signal.aborted || seq !== diffSequence.current;
+      setDiffSongs([]);
+      setSelectedIds(new Set());
       setLoadingDiff(true);
       setDiffError('');
       try {
         const res = await fetch(`/api/${apiPrefix}history/${version}`, {
           method: 'GET',
+          signal: controller.signal,
           cache: 'no-store',
         });
         const data = (await res.json()) as { profile?: SingerProfile; error?: string };
+        if (stale()) return;
         if (!res.ok || !data.profile) {
           setDiffSongs([]);
           setSelectedIds(new Set());
@@ -107,9 +122,9 @@ export function ReleaseReport({
         setSelectedIds(new Set(added.map((s) => s.id)));
         setCopyEdited(false);
       } catch {
-        setDiffError('载入历史快照失败，请检查网络或重新选择版本');
+        if (!stale()) setDiffError('载入历史快照失败，请检查网络或重新选择版本');
       } finally {
-        setLoadingDiff(false);
+        if (!stale()) setLoadingDiff(false);
       }
     },
     [apiPrefix, singer.songs]
@@ -118,6 +133,9 @@ export function ReleaseReport({
   useEffect(() => {
     let active = true;
     setLoadingHistory(true);
+    setLoadingDiff(false);
+    setDiffSongs([]);
+    setSelectedIds(new Set());
     setDiffError('');
     fetch(`/api/${apiPrefix}history`, { method: 'GET', cache: 'no-store' })
       .then((res) => res.json())
@@ -166,6 +184,7 @@ export function ReleaseReport({
 
     return () => {
       active = false;
+      diffAbort.current?.abort();
     };
   }, [apiPrefix, currentVersion, justPublished, singer.id, singer.songs, loadSnapshotDiff]);
 
@@ -192,12 +211,11 @@ export function ReleaseReport({
   // Live preview of the 00-新歌到货.png cover
   useEffect(() => {
     coverAbortRef.current?.abort();
+    setCoverBlob(null);
+    setCoverUrl('');
+    setCoverError('');
     if (selectedSongs.length === 0) {
-      setCoverBlob(null);
-      setCoverUrl((prev) => {
-        if (prev) URL.revokeObjectURL(prev);
-        return '';
-      });
+      setCoverLoading(false);
       return;
     }
 
@@ -217,14 +235,13 @@ export function ReleaseReport({
           if (controller.signal.aborted) return;
           const nextUrl = URL.createObjectURL(res.blob);
           setCoverBlob(res.blob);
-          setCoverUrl((prev) => {
-            if (prev) URL.revokeObjectURL(prev);
-            return nextUrl;
-          });
+          setCoverUrl(nextUrl);
           setCoverLoading(false);
         })
         .catch(() => {
-          if (!controller.signal.aborted) setCoverLoading(false);
+          if (controller.signal.aborted) return;
+          setCoverLoading(false);
+          setCoverError('封面绘制失败，请重新勾选曲目重试');
         });
     }, 180);
 
@@ -236,10 +253,15 @@ export function ReleaseReport({
 
   useEffect(() => {
     return () => {
+      window.clearTimeout(copiedTimer.current);
       zipAbortRef.current?.abort();
       coverAbortRef.current?.abort();
     };
   }, []);
+
+  useEffect(() => () => {
+    if (coverUrl) URL.revokeObjectURL(coverUrl);
+  }, [coverUrl]);
 
   const toggleSong = (id: string) => {
     setSelectedIds((prev) => {
@@ -262,7 +284,8 @@ export function ReleaseReport({
     if (ok) {
       setCopiedText(true);
       onNotify('动态文案已复制到剪贴板');
-      window.setTimeout(() => setCopiedText(false), 2000);
+      window.clearTimeout(copiedTimer.current);
+      copiedTimer.current = window.setTimeout(() => setCopiedText(false), 2000);
     } else {
       onNotify('自动复制失败，请手动全选文本框复制', 'err');
     }
@@ -286,6 +309,7 @@ export function ReleaseReport({
         signal: controller.signal,
         onProgress: (step, current, total) => setZipProgress({ step, current, total }),
       });
+      if (controller.signal.aborted) return;
       downloadBlob(zipBlob, `${singer.name}_上新战报_v${currentVersion}.zip`);
       onNotify(`已打包导出封面 + ${pageCount} 页新歌单 + 动态文案`);
     } catch (e) {
@@ -365,7 +389,9 @@ export function ReleaseReport({
       ) : diffSongs.length === 0 ? (
         <div className="toolEmptyBox">
           <p>
-            与所选基准版本相比，没有检测到新增曲目（修改歌名、原唱、礼物档位或顺序不计为新增）。
+            {diffError ? '暂时无法完成版本对比。' : baseVersion === null
+              ? '没有更早的历史版本，当前歌单也没有标为「新学」的曲目。'
+              : '与所选基准版本相比，没有检测到新增曲目（修改歌名、原唱、礼物档位或顺序不计为新增）。'}
           </p>
           {availableBaseVersions.length > 1 && (
             <small>你可以在上方下拉菜单选择更早的历史快照进行对比。</small>
@@ -466,7 +492,8 @@ export function ReleaseReport({
               ) : (
                 <div className="releasePreviewPlaceholder">
                   <ImageIcon />
-                  <span>{coverLoading ? '正在绘制封面…' : '勾选新歌以生成预览'}</span>
+                  {coverError ? <span role="alert">{coverError}</span> :
+                    <span>{coverLoading ? '正在绘制封面…' : '勾选新歌以生成预览'}</span>}
                 </div>
               )}
             </div>

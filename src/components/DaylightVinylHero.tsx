@@ -442,14 +442,13 @@ const SakuraSignatureTitle: React.FC<{
           }}
         />
         <span
-          className="bg-clip-text text-transparent"
           style={{
             fontFamily: fontFamily || "'ZCOOL KuaiLe', 'LXGW WenKai TC', sans-serif",
-            fontSize: 'clamp(42px, 6.2vw, 62px)',
+            fontSize: 'clamp(42px, 6.2vw, 60px)',
             fontWeight: 400,
             letterSpacing: '0.04em',
-            backgroundImage: 'linear-gradient(132deg, #4E3152 0%, #994670 54%, #D26692 100%)',
-            filter: 'drop-shadow(0 6px 16px rgba(196, 88, 134, 0.18))',
+            color: '#743252',
+            textShadow: '0 4px 14px rgba(153, 56, 95, 0.14)',
           }}
         >
           {cjkMain}
@@ -539,7 +538,7 @@ const HeroMediaSleeve: React.FC<{
   return (
     <div
       ref={wrapRef}
-      className="relative flex w-full max-w-[360px] shrink-0 items-center justify-center sm:w-[444px] sm:max-w-none sm:pr-10 lg:w-[476px]"
+      className="sea-sleeve relative flex w-full max-w-[360px] items-center justify-center sm:max-w-[448px] sm:pr-6 md:max-w-[464px] md:pr-8 lg:max-w-[476px] lg:pr-10"
     >
       {/* Subtle twilight-sakura halo behind the sleeve */}
       <div
@@ -551,10 +550,10 @@ const HeroMediaSleeve: React.FC<{
         }}
       />
 
-      {/* Exposed Spinning Iridescent Pearl Disc peeking ~48px from the right edge of the sleeve (desktop) */}
+      {/* Exposed Spinning Iridescent Pearl Disc peeking softly from the right edge of the sleeve */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 right-0 hidden h-[218px] w-[218px] -translate-y-1/2 rounded-full sm:block lg:h-[234px] lg:w-[234px]"
+        className="pointer-events-none absolute top-1/2 right-0 hidden h-[86%] aspect-square max-h-[232px] -translate-y-1/2 rounded-full sm:block"
         style={{
           boxShadow:
             '0 18px 42px rgba(102, 74, 114, 0.16), inset 0 0 0 1.5px rgba(255, 255, 255, 0.96)',
@@ -650,23 +649,35 @@ const HeroMediaSleeve: React.FC<{
           }}
         />
 
-        {/* Low-key Pause / Play control */}
+        {/* Low-key Pause / Play control — inspects real video.paused so rejected autoplay never pauses on first tap */}
         {allowVideo && (
           <button
             type="button"
             onClick={() => {
-              const nextPaused = !userPaused;
-              setUserPaused(nextPaused);
               const v = videoRef.current;
-              if (!v) return;
-              if (nextPaused) v.pause();
-              else v.play().catch(() => {});
+              const isCurrentlyPaused = v ? v.paused : !actuallyPlaying || userPaused;
+              if (isCurrentlyPaused) {
+                setUserPaused(false);
+                if (v) {
+                  v.play()
+                    .then(() => setActuallyPlaying(true))
+                    .catch(() => setActuallyPlaying(false));
+                }
+              } else {
+                setUserPaused(true);
+                v?.pause();
+                setActuallyPlaying(false);
+              }
             }}
-            aria-label={userPaused || !actuallyPlaying ? '播放封面动画' : '暂停封面动画'}
-            title={userPaused ? '播放封面动画' : '暂停封面动画'}
-            className="absolute bottom-2.5 left-2.5 z-20 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-black/28 text-white/92 backdrop-blur-md transition-colors duration-150 hover:bg-black/45 active:scale-95"
+            aria-label={!actuallyPlaying || userPaused ? '播放封面动画' : '暂停封面动画'}
+            title={!actuallyPlaying || userPaused ? '播放封面动画' : '暂停封面动画'}
+            className="absolute bottom-2.5 left-2.5 z-20 inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-black/32 text-white/95 backdrop-blur-md transition-colors duration-150 hover:bg-black/48 active:scale-95"
           >
-            {userPaused ? <Play className="h-3.5 w-3.5 translate-x-[0.5px] fill-current" /> : <Pause className="h-3.5 w-3.5 fill-current" />}
+            {!actuallyPlaying || userPaused ? (
+              <Play className="h-3.5 w-3.5 translate-x-[0.5px] fill-current" />
+            ) : (
+              <Pause className="h-3.5 w-3.5 fill-current" />
+            )}
           </button>
         )}
       </div>
@@ -774,9 +785,15 @@ export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({
         {topBar}
 
         {/* Album Stage: Left Editorial Identity (or Liquid Dewdrop Glass Card) + Right Disc / Sleeve */}
-        <div className="mt-6 flex flex-col-reverse items-center justify-between gap-6 sm:mt-8 sm:flex-row sm:items-center sm:gap-10">
+        <div
+          className={
+            hasHeroMedia
+              ? 'sea-stage mt-6 sm:mt-8'
+              : 'mt-6 flex flex-col-reverse items-center justify-between gap-6 sm:mt-8 sm:flex-row sm:items-center sm:gap-10'
+          }
+        >
           {presentation?.glassIdentityCard ? (
-            <div className="relative w-full sm:w-[49%]">
+            <div className={hasHeroMedia ? 'sea-identity relative min-w-0 w-full' : 'relative w-full sm:w-[49%]'}>
               {/* Soft sakura + twilight-blue bokeh behind the frosted glass so transparency truly refracts */}
               <div
                 aria-hidden="true"
@@ -851,14 +868,14 @@ export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({
 
               {/* Liquid Dewdrop Frosted-Glass Calling Card */}
               <div
-                className="relative z-10 overflow-hidden rounded-[30px] px-6 py-5 text-center sm:px-7 sm:py-6 sm:text-left"
+                className="relative z-10 overflow-hidden rounded-[28px] px-5 py-5 text-center sm:px-6 sm:py-6 md:text-left lg:px-7"
                 style={{
                   background:
-                    'linear-gradient(140deg, rgba(255, 255, 255, 0.64) 0%, rgba(255, 245, 250, 0.36) 52%, rgba(238, 236, 255, 0.30) 100%)',
-                  backdropFilter: 'blur(22px) saturate(165%)',
-                  WebkitBackdropFilter: 'blur(22px) saturate(165%)',
+                    'linear-gradient(140deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 246, 250, 0.46) 54%, rgba(240, 240, 255, 0.42) 100%)',
+                  backdropFilter: 'blur(16px) saturate(125%)',
+                  WebkitBackdropFilter: 'blur(16px) saturate(125%)',
                   boxShadow:
-                    '0 20px 48px rgba(162, 98, 138, 0.13), 0 4px 14px rgba(124, 114, 176, 0.08), inset 0 1.5px 1.5px rgba(255, 255, 255, 0.96), inset 1.5px 0 2px rgba(255, 255, 255, 0.72), inset 0 -10px 22px rgba(234, 166, 200, 0.14), inset -1.5px -1.5px 4px rgba(186, 178, 236, 0.22)',
+                    '0 18px 44px rgba(138, 86, 124, 0.12), 0 4px 14px rgba(108, 100, 158, 0.07), inset 0 1.5px 1.5px rgba(255, 255, 255, 0.96), inset 1.5px 0 2px rgba(255, 255, 255, 0.72), inset 0 -10px 20px rgba(234, 166, 200, 0.11), inset -1.5px -1.5px 4px rgba(186, 178, 236, 0.2)',
                 }}
               >
                 {/* Curved liquid-meniscus top-left specular sheen */}
@@ -894,8 +911,8 @@ export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({
                   <svg
                     viewBox="0 0 140 96"
                     aria-hidden="true"
-                    className="pointer-events-none absolute right-3 bottom-2 z-0 h-20 w-28 opacity-[0.14]"
-                    style={{ color: singer.theme.accent }}
+                    className="pointer-events-none absolute right-3 bottom-2 z-0 h-20 w-28 opacity-[0.09]"
+                    style={{ color: 'var(--ty-rose, #99385F)' }}
                   >
                     <g transform="translate(10 56) rotate(-22) scale(0.76)">
                       <ellipse cx="14" cy="18" rx="9" ry="7.4" fill="currentColor" />
@@ -922,18 +939,6 @@ export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({
                 )}
 
                 <div className="relative z-10">
-                  <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-white/60 px-2.5 py-0.5 text-[10.5px] font-medium tracking-[0.14em] text-[#8E5B78] uppercase ring-1 ring-white/80">
-                    {presentation.catMotifs ? (
-                      <CatHeadIcon className="h-3 w-3 text-[#D25B88]" />
-                    ) : (
-                      <span
-                        className="h-1.5 w-1.5 rounded-full"
-                        style={{ backgroundColor: singer.theme.accent }}
-                      />
-                    )}
-                    <span>PERSONAL CARD · DOUYIN</span>
-                  </div>
-
                   <div>
                     <SakuraSignatureTitle
                       text={singer.name}
@@ -949,22 +954,23 @@ export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: -6 }}
                       transition={{ duration: 0.32 }}
-                      className="mt-2.5 text-[14px] leading-relaxed text-[#524354] sm:text-[15px]"
+                      className="mt-2.5 text-[14px] leading-relaxed text-[#46394E] sm:text-[15px]"
                     >
                       「{singer.bio}」
                     </motion.p>
                   </AnimatePresence>
 
-                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-[12px] text-[#665568] sm:justify-start">
+                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-[12px] text-[#5B4962] md:justify-start">
                     <span
-                      className="font-mono-num inline-flex items-center gap-1.5 rounded-full bg-white/70 px-3 py-1 text-[11px] font-medium tracking-[0.12em] uppercase ring-1 ring-white/85"
-                      style={{ color: singer.theme.accent }}
+                      className="font-mono-num inline-flex items-center gap-1.5 rounded-full bg-white/82 px-3 py-1 text-[11px] font-semibold tracking-[0.1em] uppercase ring-1 ring-white/90"
+                      style={{ color: 'var(--ty-rose, #99385F)' }}
                     >
                       {presentation.catMotifs && <CatPawIcon className="h-3 w-3 opacity-85" />}
-                      <span>{singer.songs.length} SONGS · REPERTOIRE</span>
+                      <span>{singer.songs.length} 首收录</span>
                     </span>
-                    <span className="inline-flex items-center rounded-full bg-white/48 px-3 py-1 text-[12px] text-[#5B4B5D] ring-1 ring-white/75">
-                      {singer.subtitle}
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white/64 px-3 py-1 text-[12px] text-[#4C3D54] ring-1 ring-white/85">
+                      {presentation.catMotifs && <CatHeadIcon className="h-3 w-3 text-[#99385F]" />}
+                      <span>{singer.subtitle}</span>
                     </span>
                   </div>
                 </div>
@@ -1224,51 +1230,66 @@ export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({
             transition={{ duration: 0.35 }}
             onPointerEnter={() => setRadioHovered(true)}
             onPointerLeave={() => setRadioHovered(false)}
-            className={`relative ${presentation?.mascot ? 'mt-10 sm:mt-11' : 'mt-7'} flex flex-col justify-between gap-3 rounded-2xl px-4 py-3 backdrop-blur-md transition-shadow duration-300 sm:flex-row sm:items-center sm:px-5`}
+            className={`relative ${presentation?.mascot ? 'mt-9 md:mt-10 md:flex-row md:items-center md:px-5' : 'mt-7 sm:flex-row sm:items-center sm:px-5'} flex flex-col justify-between gap-3 rounded-2xl px-4 py-3 backdrop-blur-md transition-shadow duration-300`}
             style={{
-              background: 'rgba(255, 255, 255, 0.56)',
-              boxShadow:
-                '0 10px 32px rgba(98, 127, 206, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.85)',
+              background: presentation?.mascot
+                ? 'var(--ty-glass, rgba(255, 255, 255, 0.72))'
+                : 'rgba(255, 255, 255, 0.56)',
+              border: presentation?.mascot ? '1px solid var(--ty-line, rgba(112, 71, 99, 0.13))' : undefined,
+              boxShadow: presentation?.mascot
+                ? 'var(--ty-shadow-md), inset 0 1px 0 rgba(255, 255, 255, 0.94)'
+                : '0 10px 32px rgba(98, 127, 206, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.85)',
             }}
           >
-            {/* Interactive peek-a-boo standing-art bust: rests with cat ears peeking, springs up to reveal smiling face on hover/tap */}
-            {presentation?.mascot && (
-              <div
-                aria-hidden="true"
-                onClick={() => setPeekPinned((v) => !v)}
-                className="absolute bottom-[calc(100%-2px)] right-4 z-20 flex h-[92px] w-[98px] cursor-pointer items-end justify-center overflow-hidden select-none sm:right-auto sm:left-6 sm:h-[104px] sm:w-[114px]"
-              >
-                <img
-                  src={presentation.mascot.src}
-                  alt=""
-                  draggable={false}
-                  className="w-full origin-bottom object-contain drop-shadow-[0_6px_12px_rgba(164,96,138,0.16)]"
-                  style={{
-                    transform: isMascotPeeking ? 'translateY(14px)' : 'translateY(62px)',
-                    transition: reducedMotion
-                      ? 'none'
-                      : 'transform 340ms cubic-bezier(0.34, 1.56, 0.64, 1)',
-                  }}
-                />
-              </div>
-            )}
+            {/* Dedicated resident mascot seat fused into the left end of the radio bar (never collides with Hero card) */}
+            <div className={`relative z-10 flex min-w-0 flex-1 flex-col items-start gap-2 ${presentation?.mascot ? 'md:flex-row md:items-center md:gap-3.5' : 'sm:flex-row sm:items-center sm:gap-3.5'}`}>
+              {presentation?.mascot && (
+                <button
+                  type="button"
+                  aria-pressed={peekPinned}
+                  aria-label={peekPinned ? '收起土豆探头立绘' : '点击让土豆探头打招呼'}
+                  onClick={() => setPeekPinned((v) => !v)}
+                  data-peeking={isMascotPeeking ? 'true' : undefined}
+                  className="sea-peek relative -mt-8 -mb-1 flex h-[74px] w-[82px] shrink-0 cursor-pointer items-end justify-center overflow-hidden rounded-b-xl border-0 bg-transparent p-0 select-none sm:-mt-8 sm:-mb-3 sm:h-[78px] sm:w-[86px]"
+                >
+                  <img
+                    src={presentation.mascot.src}
+                    alt={presentation.mascot.alt}
+                    draggable={false}
+                    className="w-full origin-bottom object-contain drop-shadow-[0_6px_12px_rgba(148,82,126,0.18)]"
+                    style={{
+                      transform: reducedMotion
+                        ? 'translateY(8px)'
+                        : isMascotPeeking
+                          ? 'translateY(2px)'
+                          : 'translateY(34px)',
+                      transition: reducedMotion
+                        ? 'none'
+                        : isMascotPeeking
+                          ? 'transform 300ms cubic-bezier(0.16, 1, 0.3, 1)'
+                          : 'transform 180ms cubic-bezier(0.23, 1, 0.32, 1)',
+                    }}
+                  />
+                </button>
+              )}
 
-            <div className="relative z-10 flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3">
-              <div className="flex shrink-0 items-center gap-2 rounded-full bg-white/85 px-3 py-1 shadow-[0_2px_8px_rgba(35,40,52,0.04)]">
-                <MicroEqualizer
-                  active={radioHovered || discHovered}
-                  color={singer.theme.eqColor || '#FB7299'}
-                />
-                {presentation?.catMotifs && (
-                  <CatPawIcon className="h-3 w-3 text-[#D8648E] opacity-80" />
-                )}
-                <span className="text-[12px] font-medium text-[#343846]">
-                  {singer.radioLabel}
-                </span>
+              <div className={`flex min-w-0 flex-1 flex-col items-start gap-2 ${presentation?.mascot ? 'lg:flex-row lg:items-center lg:gap-3' : 'sm:flex-row sm:items-center sm:gap-3'}`}>
+                <div className="flex shrink-0 items-center gap-2 rounded-full bg-white/90 px-3 py-1 shadow-[0_2px_8px_rgba(35,40,52,0.05)] ring-1 ring-black/[0.04]">
+                  <MicroEqualizer
+                    active={!reducedMotion && (radioHovered || discHovered)}
+                    color={singer.theme.eqColor || '#FB7299'}
+                  />
+                  {presentation?.catMotifs && (
+                    <CatPawIcon className="h-3 w-3 text-[#99385F] opacity-85" />
+                  )}
+                  <span className="text-[12px] font-medium text-[#342C41]">
+                    {singer.radioLabel}
+                  </span>
+                </div>
+                <p className="text-balance text-[13px] leading-relaxed text-[#46394E] sm:text-[13.5px]">
+                  {singer.announcement}
+                </p>
               </div>
-              <p className="text-balance text-[13px] leading-relaxed text-[#3B3F4D] sm:text-[13.5px]">
-                {singer.announcement}
-              </p>
             </div>
 
             <div className={singer.dossier ? 'relative z-10 flex shrink-0 flex-wrap items-center gap-2 sm:max-lg:flex-col' : 'contents'}>

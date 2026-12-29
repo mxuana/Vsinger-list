@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -59,8 +59,11 @@ export function MarathonPrompt({
   const [now, setNow] = useState(() => Date.now());
   const [reSingNotice, setReSingNotice] = useState(false);
 
+  const noticeTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(noticeTimer.current), []);
+  const locked = syncStatus === 'loading' || syncStatus === 'conflict' || syncStatus === 'error';
   const total = state.q.length;
-  const finished = state.i >= total;
+  const finished = state.end !== null || state.i >= total;
   const currentIdx = finished ? null : state.q[state.i];
   const nextIdx = state.i + 1 < total ? state.q[state.i + 1] : null;
   const currentSong = resolveStageSong(songs, currentIdx);
@@ -90,12 +93,12 @@ export function MarathonPrompt({
 
   const advance = useCallback(
     (asSkip: boolean) => {
-      if (state.i >= state.q.length) return;
+      if (locked || finished || (!asSkip && !currentSong)) return;
       const nowMs = Date.now();
       const start = state.start > 0 ? state.start : nowMs;
       const nextI = state.i + 1;
       const nextSkip = asSkip ? [...state.skip, state.i].sort((a, b) => a - b) : state.skip;
-      const nextEnd = nextI >= state.q.length ? nowMs : null;
+      const nextEnd = nextI >= state.q.length ? Math.max(start, nowMs) : null;
       setReSingNotice(false);
       onUpdate({
         ...state,
@@ -105,10 +108,14 @@ export function MarathonPrompt({
         end: nextEnd,
       });
     },
-    [state, onUpdate]
+    [state, onUpdate, locked, finished, currentSong]
   );
 
   const goPrev = useCallback(() => {
+    if (finished && state.i < total) {
+      onUpdate({ ...state, end: null });
+      return;
+    }
     if (state.i <= 0) return;
     const prevI = state.i - 1;
     const repairedSkip = state.skip.filter((pos) => pos < prevI);
@@ -119,11 +126,12 @@ export function MarathonPrompt({
       skip: repairedSkip,
       end: null,
     });
-  }, [state, onUpdate]);
+  }, [state, onUpdate, finished, total]);
 
   const reSing = useCallback(() => {
     setReSingNotice(true);
-    window.setTimeout(() => setReSingNotice(false), 1800);
+    window.clearTimeout(noticeTimer.current);
+    noticeTimer.current = window.setTimeout(() => setReSingNotice(false), 1800);
   }, []);
 
   const toggleLive = useCallback(() => {
@@ -134,20 +142,17 @@ export function MarathonPrompt({
   }, [state, onUpdate]);
 
   const finishNow = useCallback(() => {
-    if (finished) return;
+    if (finished || !window.confirm('确定提前结束本场连唱？未唱曲目不会计入已唱。')) return;
     const nowMs = Date.now();
-    onUpdate({
-      ...state,
-      i: state.q.length,
-      start: state.start > 0 ? state.start : nowMs,
-      end: nowMs,
-    });
+    const start = state.start > 0 ? state.start : nowMs;
+    onUpdate({ ...state, start, end: Math.max(start, nowMs) });
   }, [finished, state, onUpdate]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-      if (isEditableElement(e.target)) return;
+      if (locked || document.querySelector('dialog[open]') || isEditableElement(e.target)) return;
+      if (e.code === 'Space' && e.target instanceof HTMLElement && e.target.closest('button')) return;
       if (e.code === 'Space' || e.key === 'ArrowRight') {
         if (!finished) {
           e.preventDefault();
@@ -157,7 +162,7 @@ export function MarathonPrompt({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [advance, finished]);
+  }, [advance, finished, locked]);
 
   const syncLabel = !canSync
     ? '本地预览'
@@ -230,7 +235,7 @@ export function MarathonPrompt({
       <div className="promptMeterRow">
         <div className="promptCounter">
           <span className="promptIndexNum">
-            {finished ? total : state.i + 1} / {total}
+            {finished ? state.i : state.i + 1} / {total}
           </span>
           <span className="promptStats">
             已唱 {sungCount} · 跳过 {skippedCount}
@@ -248,15 +253,15 @@ export function MarathonPrompt({
       <div className="promptStageCard">
         {finished ? (
           <div className="promptFinished">
-            <h2>本场连唱已完成</h2>
+            <h2>{state.i < total ? '本场连唱已提前结束' : '本场连唱已完成'}</h2>
             <p>
               共 {total} 首曲目 · 已唱 {sungCount} 首 · 跳过 {skippedCount} 首 · 用时{' '}
               {formatDuration(elapsedMs)}
             </p>
             <div className="row" style={{ justifyContent: 'center', marginTop: 18 }}>
-              <button type="button" className="btn" onClick={goPrev}>
+              <button type="button" className="btn" disabled={locked} onClick={goPrev}>
                 <Undo2 />
-                回到最后一首
+                {state.i < total ? '继续本场连唱' : '回到最后一首'}
               </button>
               <button type="button" className="btn primary" onClick={onExit}>
                 返回歌单编排
@@ -297,7 +302,7 @@ export function MarathonPrompt({
           <button
             type="button"
             className="btn primary promptPrimaryBtn"
-            onClick={() => advance(false)}
+            disabled={locked || !currentSong} onClick={() => advance(false)}
           >
             <Check />
             <span>唱完下一首</span>
@@ -308,7 +313,7 @@ export function MarathonPrompt({
             <button
               type="button"
               className="btn promptTouchBtn"
-              onClick={() => advance(true)}
+              disabled={locked} onClick={() => advance(true)}
             >
               <SkipForward />
               跳过这首
@@ -317,7 +322,7 @@ export function MarathonPrompt({
             <button
               type="button"
               className="btn promptTouchBtn"
-              onClick={reSing}
+              disabled={locked || !currentSong} onClick={reSing}
             >
               <RotateCcw />
               重唱当前
@@ -326,7 +331,7 @@ export function MarathonPrompt({
             <button
               type="button"
               className="btn promptTouchBtn"
-              disabled={state.i <= 0}
+              disabled={locked || state.i <= 0}
               onClick={goPrev}
             >
               <Undo2 />
@@ -341,14 +346,14 @@ export function MarathonPrompt({
           type="button"
           className={'btn sm' + (state.live ? ' primary' : '')}
           aria-pressed={state.live}
-          onClick={toggleLive}
+          disabled={locked} onClick={toggleLive}
         >
           <Radio />
           {state.live ? 'OBS 实时同步：已开启' : 'OBS 实时同步：已暂停'}
         </button>
 
         {!finished && (
-          <button type="button" className="btn ghost danger sm" onClick={finishNow}>
+          <button type="button" className="btn ghost danger sm" disabled={locked} onClick={finishNow}>
             <Square />
             结束本场连唱
           </button>

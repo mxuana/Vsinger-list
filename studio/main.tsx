@@ -22,10 +22,14 @@ import type { SingerProfile, SingerTheme, SongItem } from '../src/types';
 import { copyToClipboard } from '../shared/clipboard';
 import { detectLang, getSongPrices, priceLabel, sortSongsByLength } from '../shared/songs';
 import { PRESET_THEMES } from '../shared/themes';
-import { DossierEditor } from './DossierEditor';
+import {
+  belongsToSinger, clearDeletedSinger, readDraft, readRecoverable, removeDraft, writeDraft,
+  type Adoptions, type Draft, type SavedDraft,
+} from './drafts';
+import { DossierEditor, dossierError, invalidPlainText } from './DossierEditor';
 import { Modal, Songs } from './Songs';
 import { QrShareModal } from '../src/components/QrShareModal';
-import { songbookUrl } from '../shared/singerUrl';
+import { singerHost, songbookUrl } from '../shared/singerUrl';
 import { addedSongs } from '../shared/releaseDiff';
 import { Toolbox, type ToolboxSection } from './tools/Toolbox';
 import type { JustPublishedDiff } from './tools/ReleaseReport';
@@ -57,14 +61,13 @@ type WishRow = {
   created_at: number;
   updated_at: number;
 };
-type Credentials = { url?: string; password?: string; id?: string };
+type Credentials = { account?: string; url?: string; password?: string; id?: string };
 type ToastState = {
   text: string;
   kind: 'ok' | 'err';
   canUndo?: boolean;
   action?: { label: string; onClick: () => void };
 } | null;
-type SavedDraft = { baseVersion: number; savedAt: number; profile: SingerProfile };
 type ChangeSummary = {
   added: SongItem[];
   removed: SongItem[];
@@ -74,46 +77,18 @@ type ChangeSummary = {
   metaChanges: string[];
 };
 
-const DRAFT_PREFIX = 'daylight:studio-draft:';
-
-function readDraft(singerId: string): SavedDraft | null {
-  try {
-    const raw = window.localStorage.getItem(DRAFT_PREFIX + singerId);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as SavedDraft;
-    if (
-      !parsed ||
-      typeof parsed.baseVersion !== 'number' ||
-      typeof parsed.savedAt !== 'number' ||
-      !parsed.profile ||
-      parsed.profile.id !== singerId ||
-      !Array.isArray(parsed.profile.songs)
-    ) {
-      return null;
-    }
-    return parsed;
-  } catch {
-    return null;
+function publishError(profile: SingerProfile, expectedVersion: number) {
+  if (!profile.name.trim()) return '歌手名称不能为空或仅含空格';
+  if (/[\r\n]/.test((profile.spaceUrl ?? '').trim())) return '主页链接中不能包含换行，请填写单行网址';
+  if (profile.wishEnabled && invalidPlainText(profile.wishNote ?? '')) return '许愿寄语不能含尖括号或控制字符';
+  const error = dossierError(profile.dossier);
+  if (error) return error;
+  if (profile.songs.length > 5000) return '每份歌单最多 5000 首，请先精简曲目';
+  if (new Blob([JSON.stringify(profile)]).size > 1_500_000 ||
+      new Blob([JSON.stringify({ profile, expectedVersion })]).size > 1_800_000) {
+    return '歌单数据过大（资料与歌曲合计最多 1.5 MB），请精简后再发布';
   }
-}
-
-function writeDraft(singerId: string, baseVersion: number, profile: SingerProfile) {
-  try {
-    window.localStorage.setItem(
-      DRAFT_PREFIX + singerId,
-      JSON.stringify({ baseVersion, savedAt: Date.now(), profile })
-    );
-  } catch {
-    // Ignore private mode / quota errors.
-  }
-}
-
-function clearDraft(singerId: string) {
-  try {
-    window.localStorage.removeItem(DRAFT_PREFIX + singerId);
-  } catch {
-    // Ignore storage errors.
-  }
+  return '';
 }
 
 function songSignature(song: SongItem) {
@@ -332,9 +307,14 @@ function Details({ profile, update }: { profile: SingerProfile; update: (value: 
             {profile.wishEnabled ? '已开启 · 点击关闭' : '未开启 · 点击开启'}
           </button>
         </div>
-        {profile.wishEnabled && (
+        {(profile.wishEnabled || invalidPlainText(profile.wishNote ?? '')) && (
           <label className="field" style={{ marginTop: 12 }}>
             许愿笺欢迎寄语（选填，最多 160 字）
+            {invalidPlainText(profile.wishNote ?? '') && (
+              <small role="alert" className="loginError">
+                请清除尖括号或控制字符。关闭许愿池后发布会清空寄语。
+              </small>
+            )}
             <input
               maxLength={160}
               value={profile.wishNote ?? ''}
@@ -398,7 +378,13 @@ function App() {
   const [singers, setSingers] = useState<Singer[]>([]);
   const [record, setRecord] = useState<RecordData>();
   const [serverProfile, setServerProfile] = useState<SingerProfile>();
-  const [recoverableDraft, setRecoverableDraft] = useState<SavedDraft | null>(null);
+  const [recoverable, setRecoverable] = useState<SavedDraft[]>([]);
+  const [recoverableDraft] = recoverable;
+  const [draftBaseVersion, setDraftBaseVersion] = useState(0);
+  const [pendingAdoptedWishIds, setPendingAdoptedWishIds] = useState<Adoptions>({});
+  const [historyError, setHistoryError] = useState(false);
+  const [wishSyncError, setWishSyncError] = useState('');
+  const [storageWarning, setStorageWarning] = useState('');
   const [confirmPublishOpen, setConfirmPublishOpen] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -421,7 +407,10 @@ function App() {
   const [dockHeight, setDockHeight] = useState(0);
 
   const busyRef = useRef(false);
-  const undoRef = useRef<SingerProfile | null>(null);
+  const autosaveEpoch = useRef(0);
+  const undoRef = useRef<(Draft & { restored?: SavedDraft }) | null>(null);
+  const latest = useRef({ record, dirty });
+  latest.current = { record, dirty };
   const toastTimerRef = useRef<number | undefined>(undefined);
 
   const admin = identity.role === 'admin';
@@ -432,7 +421,20 @@ function App() {
     PRESET_THEMES[0].theme;
   const base = (id: string) => (identity.role === 'admin' ? 'admin/singers/' + id + '/' : 'me/');
   const prefix = profile ? base(profile.id) : '';
-  const discard = () => !dirty || confirm('当前草稿还没有发布，确定放弃修改？');
+  const discard = () => (!dirty && !recoverableDraft) || confirm(
+    '确定放弃' + [dirty && '当前未发布修改', recoverableDraft && ('本机待恢复草稿（' + recoverable.length + ' 份）')]
+      .filter(Boolean).join('和') + '？确认后将清理对应草稿。'
+  );
+  const host = serverProfile && singerHost(serverProfile.id, record?.slug ?? singers.find((s) => s.id === serverProfile.id)?.slug);
+  const accountLabel = serverProfile && [serverProfile.name, serverProfile.id, host,
+    profile?.name !== serverProfile.name && ('未发布改名：' + (profile?.name || '空白'))].filter(Boolean).join(' · ');
+
+  function clearApprovedDrafts() {
+    if (!profile) return;
+    ++autosaveEpoch.current;
+    removeDraft(profile.id);
+    for (const draft of recoverable) removeDraft(profile.id, draft);
+  }
 
   const notify = useCallback(
     (
@@ -481,18 +483,17 @@ function App() {
     setServerProfile(result.profile);
     setDirty(false);
     undoRef.current = null;
-    const saved = readDraft(result.profile.id);
-    if (saved && JSON.stringify(saved.profile) !== JSON.stringify(result.profile)) {
-      setRecoverableDraft(saved);
-    } else {
-      if (saved) clearDraft(result.profile.id);
-      setRecoverableDraft(null);
-    }
+    setDraftBaseVersion(result.version);
+    setPendingAdoptedWishIds({});
+    setRecoverable(readRecoverable(result.profile.id));
+    setStorageWarning('');
+    setHistoryError(false);
+    setWishSyncError('');
   }
 
   async function load(id: string, dropLocalDraft = false) {
     const result = await api<RecordData>(base(id) + 'profile');
-    if (dropLocalDraft) clearDraft(result.profile.id);
+    if (dropLocalDraft) clearApprovedDrafts();
     syncLoadedRecord(result);
     setPage(0);
     setToolSection('overview');
@@ -520,57 +521,145 @@ function App() {
 
   useEffect(() => {
     if (!dirty || !record) return;
-    const timer = window.setTimeout(() => {
-      writeDraft(record.profile.id, record.version, record.profile);
-    }, 350);
-    return () => window.clearTimeout(timer);
-  }, [dirty, record]);
+    const epoch = autosaveEpoch.current;
+    const save = () => {
+      if (epoch !== autosaveEpoch.current) return;
+      if (!writeDraft({ profile: record.profile, baseVersion: draftBaseVersion, pendingAdoptedWishIds })) {
+        setStorageWarning('本地暂存失败，请检查浏览器存储空间，离开前请保存并发布。');
+      }
+    };
+    const timer = window.setTimeout(save, 350);
+    window.addEventListener('pagehide', save);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pagehide', save);
+    };
+  }, [dirty, record, draftBaseVersion, pendingAdoptedWishIds]);
+
+  useEffect(() => {
+    const id = profile?.id;
+    if (!id) return;
+    const changed = (event: StorageEvent) => {
+      if (event.key && !belongsToSinger(event.key, id)) return;
+      setStorageWarning('其他标签页已更改本机草稿。当前编辑保持不变，请核对版本后再发布。');
+      setRecoverable(readRecoverable(id));
+    };
+    window.addEventListener('storage', changed);
+    return () => window.removeEventListener('storage', changed);
+  }, [profile?.id]);
 
   useEffect(() => {
     if (!dirty) return;
+    const epoch = autosaveEpoch.current;
     const guard = (e: BeforeUnloadEvent) => {
+      if (epoch !== autosaveEpoch.current) return;
       e.preventDefault();
       e.returnValue = true;
     };
     window.addEventListener('beforeunload', guard);
     return () => window.removeEventListener('beforeunload', guard);
-  }, [dirty]);
+  }, [dirty, record]);
 
   const draftSummary = useMemo(
     () => (serverProfile && profile ? summarizeChanges(serverProfile, profile) : null),
     [serverProfile, profile]
   );
 
+  function currentDraft(): Draft {
+    return { profile: record!.profile, baseVersion: draftBaseVersion, pendingAdoptedWishIds };
+  }
+
   function update(value: SingerProfile, summary?: string, undoable = false) {
-    if (undoable && record) undoRef.current = record.profile;
-    else undoRef.current = null;
+    undoRef.current = undoable ? currentDraft() : null;
     setRecord({ ...record!, profile: value });
+    if (!dirty) setDraftBaseVersion(record!.version);
     setDirty(true);
-    setRecoverableDraft(null);
+    if (value.songs !== profile?.songs && Object.keys(pendingAdoptedWishIds).length) {
+      const present = new Set(value.songs.map((song) => song.id));
+      setPendingAdoptedWishIds(Object.fromEntries(
+        Object.entries(pendingAdoptedWishIds).filter(([, songId]) => present.has(songId))
+      ));
+    }
     if (summary) notify(summary, 'ok', undoable);
   }
 
   function restoreLocalDraft() {
     if (!record || !recoverableDraft) return;
-    undoRef.current = record.profile;
-    setRecord({ ...record, profile: recoverableDraft.profile });
+    const id = record.profile.id;
+    const saved = readDraft(id, recoverableDraft.key);
+    if (!saved || saved.savedAt !== recoverableDraft.savedAt) {
+      setRecoverable(readRecoverable(id));
+      return notify('草稿已改变或损坏，请重新核对本机草稿', 'err');
+    }
+    if (dirty && !confirm('恢复该副本会替换当前未发布的修改，确定继续？')) return;
+    undoRef.current = { ...currentDraft(), restored: saved };
+    setRecord({ ...record, profile: saved.profile });
+    setDraftBaseVersion(saved.baseVersion);
+    setPendingAdoptedWishIds(saved.pendingAdoptedWishIds);
     setDirty(true);
-    setRecoverableDraft(null);
+    ++autosaveEpoch.current;
+    if (writeDraft(saved)) removeDraft(id, saved);
+    setRecoverable(readRecoverable(id));
     notify('已恢复本机草稿，核对无误后点击保存并发布', 'ok', true);
   }
 
   function discardLocalDraft() {
-    if (!record) return;
-    clearDraft(record.profile.id);
-    setRecoverableDraft(null);
-    notify('已清理本机暂存草稿');
+    if (!record || !recoverableDraft) return;
+    removeDraft(record.profile.id, recoverableDraft);
+    setRecoverable(readRecoverable(record.profile.id));
+    notify('已清理所选本机暂存草稿');
   }
 
   function handleUndo() {
-    if (busyRef.current || !undoRef.current || !record) return;
-    setRecord({ ...record, profile: undoRef.current });
+    const undo = undoRef.current;
+    if (busyRef.current || !undo || !record) return;
+    const id = record.profile.id;
+    if (undo.restored) {
+      const saved = undo.restored;
+      if (!readDraft(id, saved.key) && !writeDraft(saved, saved.key)) {
+        return notify('无法保留原草稿副本，请检查本机存储空间', 'err');
+      }
+      setRecoverable(readRecoverable(id));
+    }
+    const changed = JSON.stringify(undo.profile) !== JSON.stringify(serverProfile);
+    setRecord({ ...record, profile: undo.profile });
+    setDraftBaseVersion(changed ? undo.baseVersion : record.version);
+    setPendingAdoptedWishIds(undo.pendingAdoptedWishIds);
+    setDirty(changed);
+    ++autosaveEpoch.current;
+    if (!changed) removeDraft(id);
     undoRef.current = null;
     notify('已撤销上一次草稿修改');
+  }
+
+  async function refreshHistory() {
+    try {
+      setEvents(await api<EventRow[]>(prefix + 'history'));
+      setHistoryError(false);
+    } catch {
+      setHistoryError(true);
+    }
+  }
+
+  async function refreshCatalog() {
+    const result = await api<RecordData>(prefix + 'profile');
+    const current = latest.current;
+    if (!current.record || current.record.profile.id !== result.profile.id ||
+        current.record.version >= result.version || busyRef.current) return;
+    setServerProfile(result.profile);
+    setRecord(current.dirty ? { ...result, profile: current.record.profile } : result);
+    if (!current.dirty) setDraftBaseVersion(result.version);
+    setJustPublished(null);
+  }
+
+  function requestPublish() {
+    if (!profile || !record) return;
+    const error = publishError(profile, record.version);
+    if (error) {
+      setPage(profile.songs.length > 5000 ? 0 : 1);
+      return notify(error, 'err');
+    }
+    setConfirmPublishOpen(true);
   }
 
   function publish(version?: number) {
@@ -579,7 +668,10 @@ function App() {
       !confirm('将当前歌单与资料恢复到 v' + version + '（未保存草稿将被覆盖），并发布为新版本？')
     )
       return;
+    if (!version && record && draftBaseVersion !== record.version &&
+        !confirm('此草稿基于 v' + draftBaseVersion + '，发布会覆盖线上 v' + record.version + ' 的歌单和档案，确认已核对？')) return;
     setConfirmPublishOpen(false);
+    setPreview(undefined);
     void run(
       async () => {
         const prevPublished = serverProfile;
@@ -588,15 +680,20 @@ function App() {
           expectedVersion: prevVersion,
           ...(version ? { version } : { profile }),
         });
-        clearDraft(next.profile.id);
+        ++autosaveEpoch.current;
+        removeDraft(next.profile.id);
+        setDraftBaseVersion(next.version);
+        setPendingAdoptedWishIds({});
+        setStorageWarning('');
         setRecord({ ...record, ...next });
         setServerProfile(next.profile);
-        setRecoverableDraft(null);
         setDirty(false);
         undoRef.current = null;
-        setPreview(undefined);
         setSingers((prev) => prev.map((s) => (s.id === next.profile.id ? { ...s, name: next.profile.name } : s)));
-        const newlyAdded = prevPublished ? addedSongs(prevPublished.songs, next.profile.songs) : [];
+        const newlyAdded = !version && prevPublished ? addedSongs(prevPublished.songs, next.profile.songs) : [];
+        const success = version
+          ? `已恢复到 v${version} 并发布为 v${next.version}`
+          : '已发布到线上 · v' + next.version;
         if (newlyAdded.length > 0) {
           setJustPublished({
             singerId: next.profile.id,
@@ -605,7 +702,7 @@ function App() {
             added: newlyAdded,
           });
           notify(
-            `已发布到线上 · v${next.version} · 新增 ${newlyAdded.length} 首`,
+            `${success} · 新增 ${newlyAdded.length} 首`,
             'ok',
             false,
             {
@@ -619,9 +716,23 @@ function App() {
           );
         } else {
           setJustPublished(null);
-          notify('已发布到线上 · v' + next.version);
+          notify(success);
         }
-        if (page === 3) setEvents(await api(prefix + 'history'));
+        if (!version) {
+          const adopted = Object.keys(pendingAdoptedWishIds).map(Number);
+          const done = new Set<number>();
+          for (let i = 0; i < adopted.length; i += 5) {
+            await Promise.allSettled(adopted.slice(i, i + 5).map(async (wishId) => {
+              await api(prefix + 'wishes/action', { wishId, wishAction: 'done' });
+              done.add(wishId);
+            }));
+          }
+          if (done.size) setWishes((rows) => rows.map((w) => done.has(w.id) ? { ...w, status: 'done' } : w));
+          if (done.size < adopted.length) {
+            setWishSyncError('歌单已发布，有 ' + (adopted.length - done.size) + ' 条许愿未能标已学，请在想听许愿中核对。');
+          }
+        }
+        if (page === 3) await refreshHistory();
       },
       { isPublish: true }
     );
@@ -632,7 +743,9 @@ function App() {
     if (index === 2) {
       const data = await api<{ wishes: WishRow[] }>(prefix + 'wishes');
       setWishes(data.wishes);
+      setWishSyncError('');
     }
+    if (index === 3) setHistoryError(false);
     if (index === 3 || index === 5)
       setEvents(await api<EventRow[]>(index === 3 ? prefix + 'history' : 'admin/audit'));
     if (index === 6 && page !== 6) setToolSection('overview');
@@ -650,8 +763,10 @@ function App() {
   }
 
   function adoptWishToDraft(wish: WishRow) {
-    if (!profile) return;
-    const defaultStyle = profile.songs[0]?.style || '流行热歌';
+    if (!profile || pendingAdoptedWishIds[wish.id]) return;
+    const counts = new Map<string, number>();
+    for (const song of profile.songs) counts.set(song.style, (counts.get(song.style) ?? 0) + 1);
+    const defaultStyle = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] || '流行热歌';
     const nextSong: SongItem = {
       id: crypto.randomUUID(),
       title: wish.title,
@@ -665,7 +780,7 @@ function App() {
       `已将《${wish.title}》加入歌单草稿（标为新学），记得点击保存并发布`,
       true
     );
-    if (wish.status !== 'done') wishAction(wish.id, 'done');
+    setPendingAdoptedWishIds((prev) => ({ ...prev, [wish.id]: nextSong.id }));
   }
 
   function accountAction(path: string, name?: string) {
@@ -676,7 +791,7 @@ function App() {
         own
           ? '危险操作：即将轮换总管理员本人入口！旧链接与当前登录将立即失效，确认继续？'
           : '将立即撤销「' +
-              profile?.name +
+              accountLabel +
               '」的所有会话并使旧' +
               (path.endsWith('reset') ? '密码' : '入口') +
               '失效，继续？'
@@ -686,7 +801,7 @@ function App() {
     void run(async () => {
       const result = await api<Credentials>(path, { name });
       setCopiedSecret('');
-      show(result);
+      show({ ...result, account: own ? '总管理员本人' : name ?? accountLabel });
       if (result.id) setSingers(await api('admin/singers'));
       if (!own) setEvents(await api('admin/audit'));
     });
@@ -698,6 +813,9 @@ function App() {
     void run(async () => {
       try {
         await api(base(deleteTarget.id) + 'delete', { confirmName });
+        ++autosaveEpoch.current;
+        clearDeletedSinger(deleteTarget.id);
+        setRecoverable([]);
       } finally {
         setDeleteTarget(undefined);
       }
@@ -793,9 +911,12 @@ function App() {
                 </button>
               </form>
             ) : (
-              <button type="button" className="btn" disabled={busy} onClick={() => location.reload()}>
-                {busy ? '正在载入…' : '重新载入'}
-              </button>
+              <>
+                {loginError && <p className="loginError">{loginError}</p>}
+                <button type="button" className="btn" disabled={busy} onClick={() => location.reload()}>
+                  {busy ? '正在载入…' : '重新载入'}
+                </button>
+              </>
             )}
           </article>
         </div>
@@ -828,7 +949,7 @@ function App() {
                     value={profile.id}
                     onChange={(e) => {
                       const id = e.target.value;
-                      if (discard()) void run(() => load(id));
+                      if (discard()) void run(() => load(id, true));
                     }}
                   >
                     {singers.map((s) => (
@@ -858,7 +979,7 @@ function App() {
                   type="button"
                   className="btn primary"
                   disabled={!dirty || busy}
-                  onClick={() => setConfirmPublishOpen(true)}
+                  onClick={requestPublish}
                 >
                   <Save />
                   {publishing ? '发布中…' : '保存并发布'}
@@ -894,8 +1015,8 @@ function App() {
                           setMoreOpen(false);
                           if (discard())
                             void run(async () => {
-                              clearDraft(profile.id);
                               await api('logout', {});
+                              clearApprovedDrafts();
                               setDirty(false);
                               location.replace('/');
                             });
@@ -966,11 +1087,18 @@ function App() {
                   </div>
                 </div>
               )}
+            {storageWarning && <p className="loginError" role="alert">{storageWarning}</p>}
+            {wishSyncError && <p className="loginError" role="alert">{wishSyncError}</p>}
+            {dirty && draftBaseVersion !== record.version && (
+              <div className="draftBanner" role="alert">
+                当前草稿基于 v{draftBaseVersion}，线上已更新至 v{record.version}。发布前请核对歌单与角色档案。
+              </div>
+            )}
             {recoverableDraft && (
               <div className="draftBanner" role="status">
                 <div>
                   <strong>
-                    发现本机未发布草稿（保存于 {formatClock(recoverableDraft.savedAt)} · 基于 v
+                    发现 {recoverable.length} 份本机未发布草稿（保存于 {formatClock(recoverableDraft.savedAt)} · 基于 v
                     {recoverableDraft.baseVersion}）
                   </strong>
                   <small>
@@ -1069,10 +1197,11 @@ function App() {
                           <button
                             type="button"
                             className="btn primary sm"
+                            disabled={Boolean(pendingAdoptedWishIds[w.id])}
                             onClick={() => adoptWishToDraft(w)}
                           >
                             <Plus />
-                            加入歌单草稿
+                            {pendingAdoptedWishIds[w.id] ? '已加入，待发布' : '加入歌单草稿'}
                           </button>
                           <button
                             type="button"
@@ -1135,10 +1264,10 @@ function App() {
             {admin && page === 5 && (
               <div className="sheetGrid">
                 <section className="sheet">
-                  <h2>当前主播账号 · {profile.name}</h2>
+                  <h2>当前主播账号 · {accountLabel}</h2>
                   <div className="wash">
                     <div className="line">
-                      <strong>{singers.find((s) => s.id === profile.id)?.slug}.vsinglist.top</strong>
+                      <strong>{host}</strong>
                       <div className="row">
                         <button
                           type="button"
@@ -1227,9 +1356,17 @@ function App() {
                   <History />
                   <span>{page === 3 ? '历史快照' : '操作审计 · 最近 200 条'}</span>
                 </h2>
+                {page === 3 && historyError && (
+                  <div className="toolErrorBanner" role="alert">
+                    历史列表刷新失败，以下列表可能已过期。
+                    <button type="button" className="btn sm" onClick={() => void run(refreshHistory)}>重试刷新</button>
+                  </div>
+                )}
                 <div>
                   {events.map((row, i) => {
-                    const prevCount = page === 3 ? events[i + 1]?.count : undefined;
+                    const previous = events[i + 1];
+                    const prevCount = page === 3 && previous?.version !== undefined && row.version === previous.version + 1
+                      ? previous.count : undefined;
                     const delta =
                       row.count !== undefined && prevCount !== undefined ? row.count - prevCount : null;
                     return (
@@ -1280,6 +1417,7 @@ function App() {
             )}
             {page === 6 && serverProfile && (
               <Toolbox
+                onCatalogVersionChange={refreshCatalog}
                 publishedProfile={serverProfile}
                 publishedVersion={record.version}
                 volume={record.volume}
@@ -1349,6 +1487,11 @@ function App() {
           locked={busy}
           close={() => setConfirmPublishOpen(false)}
         >
+          {draftBaseVersion !== record.version && (
+            <p role="alert" className="loginError">
+              草稿基于 v{draftBaseVersion}，发布会覆盖当前线上 v{record.version} 的歌单和档案。
+            </p>
+          )}
           <div className="summaryStats">
             <span className="summaryPill add">新增 {draftSummary.added.length} 首</span>
             <span className="summaryPill mod">修改 {draftSummary.modified.length} 首</span>
@@ -1421,6 +1564,7 @@ function App() {
       {preview && (
         <Modal
           title={'v' + preview.version + ' · ' + preview.profile.name}
+          locked={busy}
           close={() => setPreview(undefined)}
         >
           <p style={{ margin: 0 }}>{preview.profile.subtitle}</p>
@@ -1460,7 +1604,7 @@ function App() {
               <button
                 type="button"
                 className="btn primary sm"
-                disabled={preview.version === record?.version}
+                disabled={busy || preview.version === record?.version}
                 onClick={() => publish(preview.version)}
               >
                 恢复此版本并发布
@@ -1471,7 +1615,7 @@ function App() {
       )}
 
       {secrets && (
-        <Modal title="请立即安全保存（仅显示一次）" close={() => show(undefined)} locked>
+        <Modal title={'请立即安全保存（仅显示一次） · ' + secrets.account} close={() => show(undefined)} locked>
           <p style={{ margin: 0 }}>
             以下敏感凭据关闭后无法再次查看。若轮换了管理员本人入口，请保存新链接后使用新链接重新登录。
           </p>

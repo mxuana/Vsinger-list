@@ -13,8 +13,14 @@ export interface MixPayload {
   note: string;
 }
 
+const stripControls = (text: string) => text.replace(/[\u0000-\u0009\u000B\u000C\u000E-\u001F\u007F-\u009F]/g, '');
+
+export function sanitizeMixNoteInput(raw: string): string {
+  return Array.from(stripControls(raw)).slice(0, MIX_MAX_NOTE_CHARS).join('');
+}
+
 export function truncateUnicode(input: string, maxChars = MIX_MAX_NOTE_CHARS): string {
-  const cleaned = input.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim();
+  const cleaned = stripControls(input).trim();
   const chars = Array.from(cleaned);
   return chars.length > maxChars ? chars.slice(0, maxChars).join('') : cleaned;
 }
@@ -87,7 +93,7 @@ export function buildMixUrl(baseUrl: string, payload: MixPayload): string {
   }
   if (uniqueIds.length === 0) return baseUrl;
 
-  const cleanNote = truncateUnicode(payload.note ?? '', MIX_MAX_NOTE_CHARS);
+  const cleanNote = sanitizeMixNoteInput(payload.note ?? '').trim();
   const encodedNote = encodeBase64Url(cleanNote);
   const hashBody = encodedNote
     ? `mix=${MIX_VERSION}.${payload.singerId}.${uniqueIds.join(',')}.${encodedNote}`
@@ -152,7 +158,7 @@ export function parseMixHash(hash: string): MixPayload | null {
   const decodedNote = decodeBase64Url(notePart);
   if (decodedNote === null) return null;
 
-  const cleanedNote = decodedNote.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim();
+  const cleanedNote = stripControls(decodedNote).trim();
   if (Array.from(cleanedNote).length > MIX_MAX_NOTE_CHARS) return null;
 
   return { singerId, ids, note: cleanedNote };

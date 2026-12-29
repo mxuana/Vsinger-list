@@ -37,12 +37,12 @@ interface TrieNode {
 const DASH_RE = /[‐‑‒–—―－]/g;
 const SPACE_RE = /[\u00A0\u3000\t ]+/g;
 const URL_RE = /https?:\/\/\S+|www\.\S+/gi;
-const LEAD_INDEX_RE = /^\s*(?:(?:no\.?\s*|#)?\d{1,4}\s*[.、)）\]】:\-·]\s*|[①-⑳•·▪▫▶►*]\s*)+/i;
+const LEAD_INDEX_RE = /^\s*(?:(?:no\.?\s*|#)?\d{1,4}\s*[.、)）\]】:·]\s*|[①-⑳•·▪▫▶►*]\s*)+/i;
 const TRAIL_META_RE = /\s*(?:\[?(?:flac|sq|hq|vip|mv|hi-res|无损|付费)\]?|\b\d{1,2}:\d{2}\b)\s*$/gi;
 
 // Platform share boilerplate phrases (stripped before matching)
 const PLATFORM_NOISE_RE =
-  /分享[^《「『\n]{0,36}?的(?:单曲|歌单|歌曲|音乐|电台)|(?:来自)?@?(?:网易云音乐|QQ音乐|酷狗音乐|酷我音乐|汽水音乐|Apple\s*Music|Spotify|哔哩哔哩|B站|云村)|(?:网易云音乐|QQ音乐)分享|查看歌词|立即收听|免费听歌?/gi;
+  /分享([^《「『\n]{0,36}?)的(?:单曲|歌曲|音乐)|分享[^《「『\n]{0,36}?的(?:歌单|电台)|(?:来自)?@?(?:网易云音乐|QQ音乐|酷狗音乐|酷我音乐|汽水音乐|Apple\s*Music|Spotify|哔哩哔哩|B站|云村)|(?:网易云音乐|QQ音乐)分享|查看歌词|立即收听|免费听歌?/gi;
 
 // Version / arrangement tag definitions (canonical tag -> detection regex)
 const VERSION_PATTERNS: ReadonlyArray<readonly [string, RegExp]> = [
@@ -181,7 +181,8 @@ interface FieldSpan {
 
 function splitStructuredFields(cleaned: string): string[] {
   // Primary structured field splitters: " - ", " / ", " | ", tab, or tight "-" around title brackets
-  const spaced = cleaned.split(/\s*[\t|｜]\s*|\s+[-—–/]\s+|(?<=[》」』])\s*[-—–/]\s*|\s*[-—–/]\s*(?=[《「『])/);
+  const spaced = cleaned.replace(/([》」』])\s*[-—–/]\s*/g, '$1|')
+    .split(/\s*[\t|｜]\s*|\s+[-—–/]\s+|\s*[-—–/]\s*(?=[《「『])/);
   if (spaced.length > 1) {
     return spaced.map((s) => s.trim()).filter(Boolean);
   }
@@ -209,6 +210,7 @@ function stripNonVersionBrackets(s: string): string {
 }
 
 export function buildSongMatchIndex(songs: readonly SongItem[]): SongMatchIndex {
+  const punctuatedTitles = new Set<string>();
   const root: TrieNode = { children: new Map() };
 
   for (let i = 0; i < songs.length; i++) {
@@ -240,6 +242,7 @@ export function buildSongMatchIndex(songs: readonly SongItem[]): SongMatchIndex 
         catalogVersionTags,
         artistTokens,
       };
+      if (/[,、;]/.test(key)) punctuatedTitles.add(key);
       insertReverse(root, key, entry);
     }
   }
@@ -285,10 +288,10 @@ export function buildSongMatchIndex(songs: readonly SongItem[]): SongMatchIndex 
             const isBracketedMatch = opts.bracketed && i === 0 && end === seg.length;
             const boundedInSeg =
               (i === 0 || /[\s《「『【(\[\/\-、，,;；]/.test(seg[i - 1])) &&
-              (end === seg.length || /[\s》」』】)\)\/\-、，,;；]/.test(seg[end]));
+              (end === seg.length || /[\s》」』】)\]\/\-、，,;；]/.test(seg[end]));
             const artistSupported =
               boundedInSeg &&
-              node.entries.some((e) => hasArtistMatch(opts.otherNorm, e.artistTokens));
+              node.entries.some((e) => hasArtistMatch(`${seg.slice(0, i)} ${seg.slice(end)} ${opts.otherNorm}`, e.artistTokens));
 
             if (!coversWhole && !isBracketedMatch && !artistSupported) {
               continue;
@@ -389,6 +392,31 @@ export function buildSongMatchIndex(songs: readonly SongItem[]): SongMatchIndex 
     }
   }
 
+  // Split only outside quoted titles and catalog names such as “明天，你好”.
+  function splitList(line: string): string[] {
+    if (!/[，,、;；]/.test(line)) return [line];
+    const norm = normalizeText(line);
+    const protectedEnds = new Map<number, number>();
+    for (const m of norm.matchAll(BRACKET_TITLE_RE)) protectedEnds.set(m.index, m.index + m[0].length);
+    for (const title of punctuatedTitles) {
+      for (let i = norm.indexOf(title); i >= 0; i = norm.indexOf(title, i + title.length)) {
+        protectedEnds.set(i, Math.max(protectedEnds.get(i) ?? 0, i + title.length));
+      }
+    }
+    const parts: string[] = [];
+    let start = 0;
+    for (let i = 0; i < norm.length; i++) {
+      const end = protectedEnds.get(i);
+      if (end) i = end - 1;
+      else if (/[,、;]/.test(norm[i])) {
+        parts.push(norm.slice(start, i));
+        start = i + 1;
+      }
+    }
+    parts.push(norm.slice(start));
+    return parts.map((part) => part.trim()).filter(Boolean);
+  }
+
   function match(text: string): MatchResult {
     if (!text || !text.trim()) {
       return { exact: [], possible: [], inputCount: 0 };
@@ -416,8 +444,6 @@ export function buildSongMatchIndex(songs: readonly SongItem[]): SongMatchIndex 
     const lines = text.split(/\r?\n/);
     let offset = 0;
     let reliableEntries = 0;
-    let nonEmptyLines = 0;
-    let proseLikeLines = 0;
 
     for (let li = 0; li < lines.length; li++) {
       const rawLine = lines[li];
@@ -426,119 +452,111 @@ export function buildSongMatchIndex(songs: readonly SongItem[]): SongMatchIndex 
 
       const trimmedRaw = rawLine.trim();
       if (!trimmedRaw) continue;
-      nonEmptyLines++;
 
       // Strip URLs, platform share copy, leading numbers, trailing audio badges
-      let cleaned = trimmedRaw
+      const line = trimmedRaw
         .replace(URL_RE, ' ')
-        .replace(PLATFORM_NOISE_RE, ' ')
+        .replace(PLATFORM_NOISE_RE, ' $1 ')
         .replace(LEAD_INDEX_RE, '')
         .replace(TRAIL_META_RE, '')
         .trim();
 
-      if (!cleaned) continue;
-
+      if (!line) continue;
+      const chunks = splitList(line);
       const sourceSnippet = trimmedRaw.length > 80 ? trimmedRaw.slice(0, 80) + '…' : trimmedRaw;
+      for (const cleaned of chunks) {
+        // 1. Check explicit bracketed titles like 《天后》, 「泡沫」
+        BRACKET_TITLE_RE.lastIndex = 0;
+        const bracketedTitles: { inner: string; start: number }[] = [];
+        let bm: RegExpExecArray | null;
+        while ((bm = BRACKET_TITLE_RE.exec(cleaned)) !== null) {
+          const inner = (bm[1] ?? bm[2] ?? bm[3] ?? '').trim();
+          if (inner) bracketedTitles.push({ inner, start: bm.index });
+        }
 
-      // 1. Check explicit bracketed titles like 《天后》, 「泡沫」
-      BRACKET_TITLE_RE.lastIndex = 0;
-      const bracketedTitles: string[] = [];
-      let bm: RegExpExecArray | null;
-      while ((bm = BRACKET_TITLE_RE.exec(cleaned)) !== null) {
-        const inner = (bm[1] ?? bm[2] ?? bm[3] ?? '').trim();
-        if (inner) bracketedTitles.push(inner);
-      }
+        // Remove bracketed titles to build "other text" for artist hints
+        const outsideBracketsNorm = bracketedTitles.length ? normalizeText(cleaned.replace(BRACKET_TITLE_RE, ' ')) : '';
+        const fullLineNorm = normalizeText(cleaned);
+        const lineVersionTags = extractVersionTags(fullLineNorm);
 
-      // Remove bracketed titles to build "other text" for artist hints
-      const outsideBracketsNorm = normalizeText(cleaned.replace(BRACKET_TITLE_RE, ' '));
-      const fullLineNorm = normalizeText(cleaned);
-      const lineVersionTags = extractVersionTags(fullLineNorm);
+        // Estimate parseable entry count accurately
+        const hasListDelimiter =
+          lines.length > 1 || chunks.length > 1 ||
+          bracketedTitles.length > 0 ||
+          LEAD_INDEX_RE.test(trimmedRaw) ||
+          /[、，,;；]/.test(cleaned) ||
+          /\s[-—–/|｜]\s/.test(cleaned) ||
+          cleaned.length <= 42;
 
-      // Estimate parseable entry count accurately
-      const hasListDelimiter =
-        lines.length > 1 ||
-        bracketedTitles.length > 0 ||
-        LEAD_INDEX_RE.test(trimmedRaw) ||
-        /[、，,;；]/.test(cleaned) ||
-        /\s[-—–/|｜]\s/.test(cleaned) ||
-        cleaned.length <= 42;
+        if (bracketedTitles.length > 0) {
+          reliableEntries += bracketedTitles.length;
+        } else if (hasListDelimiter && cleaned.length <= 120) {
+          reliableEntries++;
+        }
 
-      if (bracketedTitles.length > 0) {
-        reliableEntries += bracketedTitles.length;
-      } else if (hasListDelimiter && cleaned.length <= 120) {
-        // Check if comma/顿号 separates multiple titles on one line
-        const multiItems = cleaned.split(/[、;；]+/).map((s) => s.trim()).filter(Boolean);
-        reliableEntries += Math.max(1, multiItems.length);
-      } else {
-        proseLikeLines++;
-      }
+        // 2. Match explicit bracketed titles first (highest confidence)
+        const matchedSpansInLine = new Set<number>();
+        for (let bi = 0; bi < bracketedTitles.length; bi++) {
+          const { inner: rawInner, start } = bracketedTitles[bi];
+          const normInner = normalizeText(rawInner);
+          if (!normInner) continue;
 
-      // 2. Match explicit bracketed titles first (highest confidence)
-      const matchedSpansInLine = new Set<string>();
-      for (let bi = 0; bi < bracketedTitles.length; bi++) {
-        const rawInner = bracketedTitles[bi];
-        const normInner = normalizeText(rawInner);
-        if (!normInner) continue;
+          const innerTags = extractVersionTags(normInner);
+          const combinedTags =
+            innerTags.length > 0 ? Array.from(new Set([...lineVersionTags, ...innerTags])) : lineVersionTags;
+          const strippedArtistCandidate = outsideBracketsNorm.replace(/^[\s\-—–/|｜:：]+|[\s\-—–/|｜:：]+$/g, '');
+          const hasExplicitArtist =
+            /[-\—–/|｜]/.test(cleaned) && effectiveLength(stripVersionSuffixes(strippedArtistCandidate)) >= 2;
 
-        const innerTags = extractVersionTags(normInner);
-        const combinedTags =
-          innerTags.length > 0 ? Array.from(new Set([...lineVersionTags, ...innerTags])) : lineVersionTags;
-        const strippedArtistCandidate = outsideBracketsNorm.replace(/^[\s\-—–/|｜:：]+|[\s\-—–/|｜:：]+$/g, '');
-        const hasExplicitArtist =
-          /[-\—–/|｜]/.test(cleaned) && effectiveLength(stripVersionSuffixes(strippedArtistCandidate)) >= 2;
+          // Try full normalized inner first, and if inner has version suffix, also scan stripped base
+          let gotHit = false;
+          scanSegment(
+            normInner,
+            {
+              bracketed: true,
+              isWholeField: true,
+              otherNorm: strippedArtistCandidate,
+              hasExplicitArtistField: hasExplicitArtist,
+              lineVersionTags: combinedTags,
+              source: sourceSnippet,
+              position: linePos,
+            },
+            (hit) => {
+              gotHit = true;
+              matchedSpansInLine.add(start);
+              recordHit(hit);
+            }
+          );
 
-        // Try full normalized inner first, and if inner has version suffix, also scan stripped base
-        let gotHit = false;
-        scanSegment(
-          normInner,
-          {
-            bracketed: true,
-            isWholeField: true,
-            otherNorm: strippedArtistCandidate,
-            hasExplicitArtistField: hasExplicitArtist,
-            lineVersionTags: combinedTags,
-            source: sourceSnippet,
-            position: linePos,
-          },
-          (hit) => {
-            gotHit = true;
-            matchedSpansInLine.add(hit.song.id);
-            recordHit(hit);
-          }
-        );
-
-        if (!gotHit) {
-          const baseInner = stripVersionSuffixes(normInner);
-          if (baseInner && baseInner !== normInner) {
-            scanSegment(
-              baseInner,
-              {
-                bracketed: true,
-                isWholeField: true,
-                otherNorm: strippedArtistCandidate,
-                hasExplicitArtistField: hasExplicitArtist,
-                lineVersionTags: combinedTags,
-                source: sourceSnippet,
-                position: linePos,
-              },
-              (hit) => {
-                matchedSpansInLine.add(hit.song.id);
-                recordHit(hit);
-              }
-            );
+          if (!gotHit) {
+            const baseInner = stripVersionSuffixes(normInner);
+            if (baseInner && baseInner !== normInner) {
+              scanSegment(
+                baseInner,
+                {
+                  bracketed: true,
+                  isWholeField: true,
+                  otherNorm: strippedArtistCandidate,
+                  hasExplicitArtistField: hasExplicitArtist,
+                  lineVersionTags: combinedTags,
+                  source: sourceSnippet,
+                  position: linePos,
+                },
+                (hit) => {
+                  matchedSpansInLine.add(start);
+                  recordHit(hit);
+                }
+              );
+            }
           }
         }
-      }
 
-      // 3. Split line into structured fields (or comma/顿号 list items) and scan via Reverse Trie
-      const listChunks =
-        bracketedTitles.length === 0 && /[、;；]/.test(cleaned)
-          ? cleaned.split(/[、;；]+/).map((s) => s.trim()).filter(Boolean)
-          : [cleaned];
-
-      for (let ci = 0; ci < listChunks.length; ci++) {
-        const chunk = listChunks[ci];
-        // Skip chunk if its bracketed titles already covered it cleanly
+        // Do not reinterpret a matched title as multiple fields (e.g. 《A / B》).
+        const chunk = matchedSpansInLine.size
+          ? cleaned.replace(BRACKET_TITLE_RE, (raw, _a, _b, _c, start) =>
+              matchedSpansInLine.has(start) ? ' ' : raw).trim()
+          : cleaned;
+        if (!chunk || (matchedSpansInLine.size && /^[-—–/|｜]|[-—–/|｜]$/.test(chunk))) continue;
         const fields = splitStructuredFields(chunk);
         const spans: FieldSpan[] = [];
 
@@ -625,10 +643,7 @@ export function buildSongMatchIndex(songs: readonly SongItem[]): SongMatchIndex 
     const exact = Array.from(exactMap.values()).sort((a, b) => a.position - b.position);
     const possible = Array.from(possibleMap.values()).sort((a, b) => a.position - b.position);
 
-    // If the entire paste was unstructured prose with no reliable song boundaries, return inputCount = 0
-    const inputCount =
-      nonEmptyLines > 0 && proseLikeLines === nonEmptyLines && reliableEntries === 0 ? 0 : reliableEntries;
-
+    const inputCount = Math.max(reliableEntries, exact.length);
     return { exact, possible, inputCount };
   }
 

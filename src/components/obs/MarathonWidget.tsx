@@ -13,6 +13,7 @@ export interface MarathonView {
   skippedCount: number;
   progressRatio: number;
   isFinished: boolean;
+  endedEarly: boolean;
   currentIndex: number | null;
   currentSong: SongItem | null;
   currentRemoved: boolean;
@@ -48,7 +49,8 @@ export function deriveMarathonView(
   const skippedCount = validSkips.size;
   const sungCount = Math.max(0, doneCount - skippedCount);
   const progressRatio = total > 0 ? Math.min(1, doneCount / total) : 0;
-  const isFinished = total > 0 && doneCount >= total;
+  const endedEarly = total > 0 && marathon.end !== null && doneCount < total;
+  const isFinished = total > 0 && (doneCount >= total || marathon.end !== null);
 
   const currentIndex = isFinished ? null : (marathon.q[doneCount] ?? null);
   const currentRemoved = !isFinished && currentIndex === -1;
@@ -75,6 +77,7 @@ export function deriveMarathonView(
     skippedCount,
     progressRatio,
     isFinished,
+    endedEarly,
     currentIndex,
     currentSong,
     currentRemoved,
@@ -308,7 +311,7 @@ export function MarathonWidget({
             }}
           >
             <Music2 style={{ width: 12, height: 12 }} />
-            <span>{view.isFinished ? '圆满收官' : '正在演唱'}</span>
+            <span>{view.isFinished ? (view.endedEarly ? '本场收尾' : '圆满收官') : '正在演唱'}</span>
           </div>
 
           {view.isFinished ? (
@@ -317,10 +320,10 @@ export function MarathonWidget({
                 className="obs-serif obs-truncate"
                 style={{ fontSize: 20, fontWeight: 600, color: '#1F2430', marginTop: 4 }}
               >
-                本场连唱全部完成
+                {view.endedEarly ? '本场连唱已结束' : '本场连唱全部完成'}
               </div>
               <div style={{ fontSize: 12, color: '#535B6C', marginTop: 2 }}>
-                实际完成 {view.sungCount} 首 · 用时 {view.elapsedText}
+                实际完成 {view.sungCount} 首{view.endedEarly ? ` / 共 ${view.total} 首` : ''} · 用时 {view.elapsedText}
               </div>
             </>
           ) : view.currentRemoved ? (

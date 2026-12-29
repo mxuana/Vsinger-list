@@ -1,3 +1,5 @@
+import { throwIfSignalAborted, safeLoadFonts, createTimeoutSignal } from './abort';
+import { drawRoundedRectPath, avatarProxyUrl } from './canvasUtils';
 import qrcode from 'qrcode-generator';
 import type { SingerProfile } from '../src/types';
 
@@ -53,35 +55,51 @@ export async function loadAvatarBitmap(
   signal?: AbortSignal
 ): Promise<ImageBitmap | null> {
   const src = singer.avatar?.trim();
-  if (!src) return null;
+  if (!src || signal?.aborted) return null;
+  const timeout = createTimeoutSignal(5000, signal);
   try {
     const target =
       /^\/avatars\/[\w.-]+$/.test(src) && !src.includes('..')
         ? src
         : /^https:\/\//i.test(src)
-          ? '/api/avatar/' + encodeURIComponent(singer.id)
+          ? avatarProxyUrl(singer.id, src)
           : '';
     if (!target) return null;
-    const res = await fetch(target, { signal, cache: 'force-cache' });
+    const res = await fetch(target, { signal: timeout.signal });
     if (!res.ok) return null;
     return await createImageBitmap(await res.blob());
   } catch {
     return null;
+  } finally {
+    timeout.cleanup();
+  }
+}
+
+export async function drawCardAvatar(
+  ctx: CanvasRenderingContext2D, singer: TonightCardOptions['singer'],
+  x: number, y: number, size: number, signal: AbortSignal | undefined, fonts: Promise<void>
+) {
+  const avatarBitmap = await loadAvatarBitmap(singer, signal);
+  try {
+    await fonts;
+    throwIfSignalAborted(signal);
+    drawAvatar(ctx, singer, avatarBitmap, x, y, size);
+  } finally {
+    avatarBitmap?.close();
   }
 }
 
 async function waitForCardFonts(title: string, subtitle: string, tracks: TonightTrack[]) {
-  if (typeof document === 'undefined' || !document.fonts?.load) return;
   const trackText = tracks.map((t) => `${t.title}${t.artist ?? ''}`).join('');
   const kaiText = `${subtitle}${tracks.map((t) => t.artist ?? '').join('')}`;
-  const jobs = [
-    document.fonts.load(`600 44px "Noto Serif SC"`, title),
-    document.fonts.load(`500 30px "Noto Sans SC"`, trackText || '歌单'),
-    document.fonts.load(`400 22px "LXGW WenKai TC"`, kaiText || '精选'),
-    document.fonts.load(`italic 400 20px "Bodoni Moda"`, "Tonight's Picks VOL.0123456789"),
-    document.fonts.load(`500 20px "IBM Plex Mono"`, '0123456789'),
-  ].map((p) => p.catch(() => []));
-  await Promise.race([Promise.all(jobs), new Promise((resolve) => setTimeout(resolve, 1400))]);
+  const fonts = safeLoadFonts([
+    `600 44px "Noto Serif SC"`,
+    `500 30px "Noto Sans SC"`,
+    `400 22px "LXGW WenKai TC"`,
+    `italic 400 20px "Bodoni Moda"`,
+    `500 20px "IBM Plex Mono"`,
+  ], [title, trackText || '歌单', kaiText || '精选', "Tonight's Picks VOL.0123456789", '0123456789']);
+  await Promise.race([fonts, new Promise((resolve) => setTimeout(resolve, 1400))]);
 }
 
 export function fitText(
@@ -125,14 +143,14 @@ function drawCrispQr(
   const count = qr.getModuleCount();
   const quiet = 4;
   const totalModules = count + quiet * 2;
-  const unit = Math.max(2, Math.floor(boxSize / totalModules));
+  const unit = Math.max(1, Math.floor(boxSize / totalModules));
   const qrPixels = totalModules * unit;
   const offset = Math.floor((boxSize - qrPixels) / 2);
 
   // Pure white rounded substrate with subtle hairline border
   ctx.save();
   ctx.beginPath();
-  ctx.roundRect(x, y, boxSize, boxSize, 16);
+  drawRoundedRectPath(ctx, x, y, boxSize, boxSize, 16);
   ctx.fillStyle = '#FFFFFF';
   ctx.shadowColor = 'rgba(28, 34, 48, 0.08)';
   ctx.shadowBlur = 14;
@@ -142,7 +160,7 @@ function drawCrispQr(
 
   ctx.save();
   ctx.beginPath();
-  ctx.roundRect(x + 0.5, y + 0.5, boxSize - 1, boxSize - 1, 15.5);
+  drawRoundedRectPath(ctx, x + 0.5, y + 0.5, boxSize - 1, boxSize - 1, 15.5);
   ctx.strokeStyle = 'rgba(35, 40, 52, 0.08)';
   ctx.lineWidth = 1;
   ctx.stroke();
@@ -221,11 +239,7 @@ export async function renderTonightCard(options: TonightCardOptions): Promise<{
   const rowH = singleCol ? ROW_H_SINGLE : ROW_H_DOUBLE;
   const height = HEADER_BOTTOM + 22 + rows * rowH + BOTTOM_PAD;
 
-  const [avatarBitmap] = await Promise.all([
-    loadAvatarBitmap(singer, signal),
-    waitForCardFonts(title, subtitle, tracks),
-  ]);
-  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  throwIfSignalAborted(signal);
 
   const canvas = document.createElement('canvas');
   canvas.width = W;
@@ -242,7 +256,7 @@ export async function renderTonightCard(options: TonightCardOptions): Promise<{
   // Clip entire card to true transparent rounded corners (Alpha = 0 outside radius)
   ctx.save();
   ctx.beginPath();
-  ctx.roundRect(0, 0, W, height, RADIUS);
+  drawRoundedRectPath(ctx, 0, 0, W, height, RADIUS);
   ctx.clip();
 
   // Warm paper base
@@ -265,7 +279,7 @@ export async function renderTonightCard(options: TonightCardOptions): Promise<{
   const qrSize = 148;
   const qrX = W - PX - qrSize;
   const qrY = 26;
-  drawAvatar(ctx, singer, avatarBitmap, PX, 48, 86);
+  await drawCardAvatar(ctx, singer, PX, 48, 86, signal, waitForCardFonts(title, subtitle, tracks));
 
   const textX = PX + 106;
   const textMaxW = qrX - textX - 24;
@@ -430,7 +444,7 @@ export async function renderTonightCard(options: TonightCardOptions): Promise<{
 
   // Crisp inner hairline border so rounded card reads cleanly even on pure white chat backgrounds
   ctx.beginPath();
-  ctx.roundRect(1, 1, W - 2, height - 2, RADIUS - 1);
+  drawRoundedRectPath(ctx, 1, 1, W - 2, height - 2, RADIUS - 1);
   ctx.strokeStyle = rgba(singer.theme.accent, 0.16);
   ctx.lineWidth = 2;
   ctx.stroke();

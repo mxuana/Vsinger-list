@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Download, Link2, X } from 'lucide-react';
+import { safeLoadFonts } from '../../shared/abort';
+import { sanitizeFilename } from '../../shared/canvasUtils';
 import type { AvatarRequest, createQrArt } from '../../shared/qrArt';
 import { songbookUrl } from '../../shared/singerUrl';
 import type { SingerProfile } from '../types';
+import { closeModalDialog, openModalDialog } from '../utils/dialog';
 import './qrShare.css';
 
 type Props = {
@@ -25,8 +28,7 @@ export function QrShareModal({ singer, onClose, requestAvatar, url = songbookUrl
 
   function requestClose() {
     if (closingRef.current) return;
-    const el = dialog.current;
-    if (el?.open) el.close();
+    closeModalDialog(dialog.current);
     closingRef.current = window.setTimeout(() => {
       closingRef.current = undefined;
       onClose();
@@ -34,11 +36,11 @@ export function QrShareModal({ singer, onClose, requestAvatar, url = songbookUrl
   }
 
   useEffect(() => {
-    const el = dialog.current!;
-    el.showModal();
+    const el = dialog.current;
+    openModalDialog(el);
     return () => {
       window.clearTimeout(closingRef.current);
-      if (el.open) el.close();
+      closeModalDialog(el);
     };
   }, []);
 
@@ -46,6 +48,7 @@ export function QrShareModal({ singer, onClose, requestAvatar, url = songbookUrl
     const controller = new AbortController();
     const { signal } = controller;
     setDesign(undefined);
+    setPng('');
     setError(false);
     setCopy('idle');
     import('../../shared/qrArt')
@@ -57,8 +60,10 @@ export function QrShareModal({ singer, onClose, requestAvatar, url = songbookUrl
 
   useEffect(() => {
     const host = preview.current!;
+    // Immediately invalidate stale PNG URL before redrawing the newly selected format.
+    setPng('');
+    setError(false);
     if (!design) {
-      setPng('');
       host.replaceChildren();
       return;
     }
@@ -67,7 +72,7 @@ export function QrShareModal({ singer, onClose, requestAvatar, url = songbookUrl
       if (card) {
         // The page may still be fetching the CJK webfont. Keep offline export bounded.
         await Promise.race([
-          document.fonts.load('600 74px "Noto Serif SC"', '白昼声场扫码打开专属点歌册' + singer.name).catch(() => {}),
+          safeLoadFonts(['600 74px "Noto Serif SC"'], ['白昼声场扫码打开专属点歌册' + singer.name]),
           new Promise(resolve => setTimeout(resolve, 1200)),
         ]);
       }
@@ -97,11 +102,13 @@ export function QrShareModal({ singer, onClose, requestAvatar, url = songbookUrl
     }
   }
 
+  const downloadFile = `${sanitizeFilename(singer.id, 'songlist')}${card ? '_qr_card.png' : '_avatar_qr.png'}`;
+
   return (
-    <dialog className="qr-share" ref={dialog} aria-labelledby="qr-heading"
+    <dialog className="qr-share sea-dialog" ref={dialog} aria-labelledby="qr-heading"
       onCancel={(event) => { event.preventDefault(); requestClose(); }}
       onClick={event => { if (event.target === dialog.current) requestClose(); }}>
-      <div style={{ background: singer.theme.noticeGradient }}>
+      <div className="sea-dialog-inner" style={{ background: singer.theme.noticeGradient }}>
         <header>
           <div>
             <small>DAYLIGHT SOUND FIELD</small>
@@ -110,8 +117,8 @@ export function QrShareModal({ singer, onClose, requestAvatar, url = songbookUrl
           <button aria-label="关闭二维码" onClick={requestClose}><X /></button>
         </header>
         <div className="qr-formats" role="group" aria-label="选择图片样式">
-          <button aria-pressed={!card} onClick={() => setCard(false)}>OBS 头像二维码（1:1）</button>
-          <button aria-pressed={card} onClick={() => setCard(true)}>画册扫码纪念卡（3:4）</button>
+          <button aria-pressed={!card} onClick={() => { if (card) { setPng(''); setCard(false); } }}>OBS 头像二维码（1:1）</button>
+          <button aria-pressed={card} onClick={() => { if (!card) { setPng(''); setCard(true); } }}>画册扫码纪念卡（3:4）</button>
         </div>
         <div className="qr-stage" aria-busy={!png && !error}>
           <div ref={preview} role="img" aria-label={singer.name + (card ? '画册扫码纪念卡' : '头像二维码')} />
@@ -121,7 +128,13 @@ export function QrShareModal({ singer, onClose, requestAvatar, url = songbookUrl
           <input aria-label="请手动复制歌单链接" autoFocus readOnly value={url} onFocus={e => e.target.select()} /> :
           <p>{card ? '1080 × 1440' : '1200 × 1200'} px　·　{new URL(url).host}</p>}
         <div className="qr-actions">
-          <a href={png || undefined} aria-disabled={!png} download={singer.id + (card ? '_qr_card.png' : '_avatar_qr.png')}>
+          <a
+            href={png || undefined}
+            aria-disabled={!png}
+            tabIndex={png ? undefined : -1}
+            onClick={(e) => { if (!png) e.preventDefault(); }}
+            download={downloadFile}
+          >
             <Download />下载高清 PNG
           </a>
           <button onClick={copyLink}>

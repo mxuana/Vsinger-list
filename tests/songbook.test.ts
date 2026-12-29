@@ -4,6 +4,10 @@ import { crc32 as referenceCrc } from 'node:zlib';
 import { SINGERS } from '../src/data/singers';
 import { paginateSongbook, songbookLayouts } from '../shared/songbookPagination';
 import { crc32, MiniZip } from '../shared/miniZip';
+import { drawSongbookPage, loadSongbookAssets } from '../shared/songbookCanvas';
+import { ALL_BADGE_TYPES, BILI_BADGE_META } from '../shared/badges';
+import { avatarProxyUrl, drawRoundedRectPath, sanitizeFilename } from '../shared/canvasUtils';
+import { createTimeoutSignal, safeLoadFonts, throwIfSignalAborted } from '../shared/abort';
 
 for (const singer of SINGERS) {
   test(`songbook preserves ${singer.name} tracks, order, chapters and footer space in both formats`, () => {
@@ -104,7 +108,9 @@ test('Store ZIP local entries, directory, CRC32, UTF-8 and offsets interoperate'
   assert.equal(crc32(new TextEncoder().encode('123456789')), 0xcbf43926);
   assert.equal(crc32(new Uint8Array()), 0);
   const zip = new MiniZip();
-  await assert.rejects(zip.add('../bad', new Blob()));
+  const cancelled = new AbortController();
+  cancelled.abort();
+  await assert.rejects(zip.add('cancelled', new Blob(), cancelled.signal), { name: 'AbortError' });
   await assert.rejects(zip.add('界'.repeat(22000), new Blob()));
   const entries = [
     ['酸奶_歌单套图_01of02.png', Buffer.from([137, 80, 78, 71, 0, 255])],
@@ -140,4 +146,84 @@ test('Store ZIP local entries, directory, CRC32, UTF-8 and offsets interoperate'
   }
   assert.equal(local, directory);
   assert.equal(central, end);
+});
+
+test('unsafe export names become flat ZIP entries and avatar keys change without leaking URLs', async () => {
+  assert.equal(sanitizeFilename(' .歌/手\\名:*?"<>|\x00\x1f. '), '歌_手_名_________');
+  for (const raw of ['.', '..', '', '   . . ']) assert.equal(sanitizeFilename(raw, '歌曲'), '歌曲');
+  const zip = new MiniZip();
+  await zip.add('../歌:手.png', new Blob());
+  const bytes = Buffer.from(await zip.finish().arrayBuffer());
+  assert.equal(bytes.toString('utf8', 30, 30 + bytes.readUInt16LE(26)), '_歌_手.png');
+  const url = avatarProxyUrl('a/b', 'https://cdn.example/a');
+  assert.match(url, /^\/api\/avatar\/a%2Fb\?v=[0-9a-f]{8}$/);
+  assert.notEqual(url, avatarProxyUrl('a/b', 'https://cdn.example/b'));
+});
+
+test('portable timeout, cancellation, font fallback and rounded corners work without modern helpers', async () => {
+  const external = new AbortController();
+  const active = createTimeoutSignal(1000, external.signal);
+  const detached = createTimeoutSignal(1, external.signal);
+  detached.cleanup();
+  external.abort();
+  assert.throws(() => throwIfSignalAborted(active.signal), { name: 'AbortError' });
+  assert.ok(createTimeoutSignal(1000, external.signal).signal.aborted);
+  const timed = createTimeoutSignal(1);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.ok(timed.signal.aborted);
+  assert.equal(detached.signal.aborted, false);
+  await safeLoadFonts(['500 14px sans-serif']);
+  const radii: number[] = [];
+  const ctx = {
+    moveTo() {}, closePath() {},
+    arcTo(...args: number[]) { radii.push(args[4]); },
+  } as CanvasRenderingContext2D;
+  drawRoundedRectPath(ctx, 0, 0, 100, 40, [1, 2, 3, 4]);
+  drawRoundedRectPath(ctx, 0, 0, 100, 40, 50);
+  assert.deepEqual(radii, [2, 3, 4, 1, 20, 20, 20, 20]);
+});
+
+test('songbook keeps seven-digit SC, all legend icons and the full note inside both formats', async () => {
+  const songs = [{
+    ...SINGERS[0].songs[0], isNew: true, isFeatured: true,
+    prices: ALL_BADGE_TYPES.map(type => ({ type, label: type === 'sc' ? 'SC ¥9999999' : undefined })),
+  }];
+  const singer = { ...SINGERS[0], avatar: '', songs };
+  const assets = await loadSongbookAssets(singer, 'https://example.org', new AbortController().signal);
+  assert.ok(assets.qr.getModuleCount() > 0);
+  for (const type of ALL_BADGE_TYPES) assets.icons.set(type, {} as HTMLImageElement);
+  for (const format of ['3:4', '16:9'] as const) {
+    const options = {
+      format, mode: 'length' as const, singer, songs, showNotice: true, showArtist: true,
+      visibleBadges: new Set(ALL_BADGE_TYPES), showNewTag: true, showFeaturedTag: true,
+      legendNote: '仅展示部分礼物标识，点歌条件以直播间公告为准。'.repeat(3),
+    };
+    const pages = paginateSongbook(songs, options);
+    const layout = songbookLayouts[format];
+    const margin = format === '3:4' ? 38 : 48;
+    const right = layout.width - margin;
+    const texts: string[] = [];
+    let icons = 0;
+    const gradient = () => ({ addColorStop() {} });
+    const ctx = {
+      setTransform() {}, fillRect() {}, beginPath() {}, save() {}, restore() {}, arc() {}, clip() {}, fill() {},
+      createLinearGradient: gradient, createRadialGradient: gradient,
+      measureText: (s: string) => ({ width: Array.from(s).length * 15 }),
+      fillText(text: string, x: number, y: number, width: number) {
+        if (y > layout.cover + 40 && y < pages[0].top || text.startsWith('¥')) {
+          assert.ok(x >= margin && width > 0 && x + width <= right + 0.01, text);
+          texts.push(text);
+        }
+      },
+      drawImage(_icon: unknown, x: number, y: number, w: number) {
+        assert.ok(x >= margin && x + w <= right + 0.01);
+        if (y < pages[0].top) icons++;
+      },
+    };
+    drawSongbookPage({ getContext: () => ctx } as unknown as HTMLCanvasElement, options, pages, 0, assets);
+    assert.equal(icons, ALL_BADGE_TYPES.length);
+    assert.ok(texts.includes('¥9999999'));
+    assert.ok(texts.includes(options.legendNote));
+    for (const type of ALL_BADGE_TYPES) assert.ok(texts.includes(BILI_BADGE_META[type].name));
+  }
 });

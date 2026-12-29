@@ -210,6 +210,9 @@ function validateBingo(
     '宾果掩码无效',
     400
   );
+  // Rebase preserves previous progress. A removed slot cannot earn a new mark.
+  const addedMarks = obj.mask & ~(prev?.mask ?? 0);
+  check(q.every((v, i) => v !== -1 || !(addedMarks & (1 << i))), '已删除曲目不能新增打卡', 400);
   check(obj.mode === 'open' || obj.mode === 'blind', '宾果玩法模式无效', 400);
   check(typeof obj.live === 'boolean', 'OBS 同步开关格式有误', 400);
 
@@ -269,6 +272,7 @@ export async function writeStage(
   const stateObj = rawState as Record<string, unknown>;
 
   const existingRow = await readStageRow(c.db, singer.id);
+  check((existingRow?.rev ?? 0) === expectedRev, '舞台已在其他设备更新，请重新载入最新进度', 409);
   const prevState = parseStoredStage(existingRow?.state);
   const songCount = singer.songCount ?? 0;
 
@@ -280,31 +284,32 @@ export async function writeStage(
   const encodedState = JSON.stringify(normalized);
   check(new TextEncoder().encode(encodedState).byteLength <= MAX_STATE_BYTES, '舞台数据超出 2KB 容量上限，请精简曲目数量', 413);
 
-  let changes = 0;
+  let savedRow: StageRow | null;
   if (expectedRev === 0) {
-    const res = await c
+    savedRow = await c
       .sql(
         `INSERT OR IGNORE INTO live_stage(singer_id, rev, state, updated_at)
          SELECT s.id, 1, ?, unixepoch()
          FROM singers s
          WHERE s.id=? AND s.version=?
            AND NOT EXISTS (SELECT 1 FROM live_stage WHERE singer_id=s.id)
-           AND EXISTS (SELECT 1 FROM sessions WHERE digest=? AND expires>unixepoch())`,
+           AND EXISTS (SELECT 1 FROM sessions WHERE digest=? AND expires>unixepoch())
+         RETURNING rev, state, updated_at`,
         encodedState,
         singer.id,
         singer.version,
         user.digest
       )
-      .run();
-    changes = res.meta.changes ?? 0;
+      .first<StageRow>();
   } else {
-    const res = await c
+    savedRow = await c
       .sql(
         `UPDATE live_stage
          SET rev = rev + 1, state = ?, updated_at = unixepoch()
          WHERE singer_id=? AND rev=?
            AND EXISTS (SELECT 1 FROM singers WHERE id=? AND version=?)
-           AND EXISTS (SELECT 1 FROM sessions WHERE digest=? AND expires>unixepoch())`,
+           AND EXISTS (SELECT 1 FROM sessions WHERE digest=? AND expires>unixepoch())
+         RETURNING rev, state, updated_at`,
         encodedState,
         singer.id,
         expectedRev,
@@ -312,11 +317,10 @@ export async function writeStage(
         singer.version,
         user.digest
       )
-      .run();
-    changes = res.meta.changes ?? 0;
+      .first<StageRow>();
   }
 
-  if (changes !== 1) {
+  if (!savedRow) {
     const stillValid = await c
       .sql('SELECT 1 FROM sessions WHERE digest=? AND expires>unixepoch()', user.digest)
       .first();
@@ -324,7 +328,5 @@ export async function writeStage(
     check(false, '舞台已在其他设备更新，请重新载入最新进度', 409);
   }
 
-  const savedRow = await readStageRow(c.db, singer.id);
-  check(savedRow, '舞台状态读取失败', 503);
   return json(buildSnapshot(singer, savedRow));
 }

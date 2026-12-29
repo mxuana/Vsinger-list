@@ -1,74 +1,72 @@
-/* ==================== MIX ROW: SIBLING TWO-BUTTON ARCHITECTURE ==================== */
+/* ==================== MIX ROW: SIBLING TWO-BUTTON IN-FLOW ARCHITECTURE ==================== */
+/* Dedicated inline track keeps the + button 100% inside the cell so content-visibility:auto never clips it. */
 .mix-row {
   position: relative;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 26px;
   align-items: center;
   min-width: 0;
 }
 
 .mix-row > .song-row {
-  flex: 1 1 auto;
   min-width: 0;
+  width: 100%;
 }
 
 .mix-add-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  justify-self: center;
   flex-shrink: 0;
+  width: 22px;
+  height: 22px;
   border-radius: 999px;
-  border: 1px solid rgba(35, 40, 52, 0.12);
+  border: 1px solid rgba(35, 40, 52, 0.14);
   background: rgba(255, 255, 255, 0.96);
   color: var(--text-secondary);
   cursor: pointer;
   padding: 0;
+  z-index: 15;
   transition:
-    opacity 150ms cubic-bezier(0.23, 1, 0.32, 1),
-    transform 140ms cubic-bezier(0.23, 1, 0.32, 1),
-    background-color 150ms ease,
-    color 150ms ease,
-    border-color 150ms ease;
+    opacity 140ms cubic-bezier(0.23, 1, 0.32, 1),
+    background-color 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease;
+}
+
+.mix-add-btn svg {
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .mix-add-btn:hover {
-  color: var(--mix-accent, var(--accent));
-  border-color: var(--mix-accent, var(--accent));
+  color: var(--ty-rose, var(--mix-accent, var(--accent)));
+  border-color: var(--ty-rose, var(--mix-accent, var(--accent)));
 }
 
-.mix-add-btn:active {
-  transform: scale(0.92);
+.mix-add-btn:active svg {
+  transform: scale(0.84);
 }
 
 .mix-add-btn:focus-visible {
-  outline: 2px solid var(--mix-accent, var(--accent));
+  outline: 2px solid var(--ty-rose, var(--mix-accent, var(--accent)));
   outline-offset: 2px;
   opacity: 1 !important;
   pointer-events: auto !important;
 }
 
 .mix-add-btn[aria-pressed='true'] {
-  background: var(--mix-accent, var(--accent));
-  border-color: var(--mix-accent, var(--accent));
+  background: var(--ty-rose, var(--mix-accent, var(--accent)));
+  border-color: var(--ty-rose, var(--mix-accent, var(--accent)));
   color: #ffffff;
 }
 
-/* Desktop: place subtle 22px circular trigger in right inter-column gutter, zero gift-badge overlap */
+/* Desktop: hidden while browsing (zero visual noise), revealed cleanly inside the inline track on hover / focus / pick / selected */
 @media (hover: hover) and (pointer: fine) {
   .mix-add-btn {
-    position: absolute;
-    right: -13px;
-    top: 50%;
-    transform: translateY(-50%) scale(0.92);
-    width: 22px;
-    height: 22px;
-    z-index: 15;
     opacity: 0;
     pointer-events: none;
-    box-shadow: 0 0 0 2px var(--bg-page), 0 2px 6px rgba(35, 40, 52, 0.08);
-  }
-
-  .mix-add-btn:active {
-    transform: translateY(-50%) scale(0.88);
+    box-shadow: 0 1px 4px rgba(35, 40, 52, 0.08);
   }
 
   .mix-row:hover .mix-add-btn,
@@ -76,33 +74,85 @@
   .mix-row[data-in-mix='true'] .mix-add-btn {
     opacity: 1;
     pointer-events: auto;
-    transform: translateY(-50%) scale(1);
   }
 
-  .mix-row[data-picking='true'] .mix-add-btn {
-    opacity: 0.68;
+  .mix-row[data-picking='true'] .mix-add-btn,
+  [data-picking='true'] .mix-row .mix-add-btn {
+    opacity: 0.78;
     pointer-events: auto;
-    transform: translateY(-50%) scale(1);
   }
 
   .mix-row[data-picking='true']:hover .mix-add-btn,
-  .mix-row[data-picking='true'][data-in-mix='true'] .mix-add-btn {
+  [data-picking='true'] .mix-row:hover .mix-add-btn,
+  .mix-row[data-in-mix='true'] .mix-add-btn {
     opacity: 1;
   }
 }
 
-/* Touch / mobile: hidden in default browsing so layout is 100% identical; clean static side button in picking mode */
+/* Touch / mobile: hidden in default browsing so layout is 100% identical; clean static side track in picking or selected state */
 @media (hover: none), (pointer: coarse) {
+  .mix-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .mix-add-btn {
     display: none;
-    width: 30px;
-    height: 30px;
-    margin-left: 4px;
+    width: 32px;
+    height: 32px;
+  }
+
+  .mix-row[data-picking='true'],
+  .mix-row[data-in-mix='true'],
+  [data-picking='true'] .mix-row {
+    grid-template-columns: minmax(0, 1fr) 36px;
   }
 
   .mix-row[data-picking='true'] .mix-add-btn,
-  .mix-row[data-in-mix='true'] .mix-add-btn {
+  .mix-row[data-in-mix='true'] .mix-add-btn,
+  [data-picking='true'] .mix-row .mix-add-btn {
     display: inline-flex;
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+/* Tangyu dedicated pearl-glass track polish */
+[data-singer-theme='tangyu'] .mix-row {
+  grid-template-columns: minmax(0, 1fr) 28px;
+}
+
+[data-singer-theme='tangyu'] .mix-row > .song-row {
+  padding-inline: 8px 4px;
+}
+
+[data-singer-theme='tangyu'] .mix-add-btn {
+  width: 24px;
+  height: 24px;
+  border-color: var(--ty-line-strong);
+  background: var(--ty-glass);
+  color: var(--ty-rose);
+  box-shadow: var(--ty-shadow-sm);
+}
+
+[data-singer-theme='tangyu'] .mix-add-btn[aria-pressed='true'] {
+  background: var(--ty-rose);
+  border-color: var(--ty-rose);
+  color: #ffffff;
+}
+
+@media (hover: none), (pointer: coarse) {
+  [data-singer-theme='tangyu'] .mix-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  [data-singer-theme='tangyu'][data-picking='true'] .mix-row,
+  [data-singer-theme='tangyu'] .mix-row[data-in-mix='true'] {
+    grid-template-columns: minmax(0, 1fr) 38px;
+  }
+
+  [data-singer-theme='tangyu'] .mix-add-btn {
+    width: 34px;
+    height: 36px;
   }
 }
 
@@ -115,30 +165,71 @@
   z-index: 40;
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  width: max-content;
   max-width: calc(100vw - 24px);
-  padding: 8px 10px 8px 16px;
+  overflow: hidden;
+  padding: 6px 8px 6px 12px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.96);
   color: var(--text-primary);
   border: 1px solid rgba(35, 40, 52, 0.1);
   box-shadow: 0 12px 32px rgba(28, 34, 48, 0.14), 0 2px 6px rgba(28, 34, 48, 0.06);
-  cursor: pointer;
-  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), box-shadow 180ms ease;
+  transition: box-shadow 180ms ease, border-color 180ms ease;
 }
 
-.mix-dock:hover {
-  transform: translateX(-50%) translateY(-2px);
+.mix-dock--picking {
+  padding: 7px 10px 7px 12px;
+}
+
+.mix-dock-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  cursor: pointer;
+}
+
+.mix-dock-chevron {
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.mix-dock-main:hover .mix-dock-chevron {
+  transform: translateY(-2px);
+}
+
+.mix-dock:focus-within {
   box-shadow: 0 16px 38px rgba(28, 34, 48, 0.17), 0 3px 8px rgba(28, 34, 48, 0.08);
 }
 
-.mix-dock:active {
-  transform: translateX(-50%) scale(0.98);
+@media (max-width: 360px) {
+  .mix-dock {
+    gap: 6px;
+    padding: 5px 6px 5px 8px;
+  }
+
+  .mix-dock-requested {
+    display: none;
+  }
 }
 
-.mix-dock:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
+[data-singer-theme='tangyu'] .mix-dock {
+  background: var(--ty-glass);
+  border-color: rgb(198 127 158 / 30%);
+  box-shadow:
+    0 12px 32px rgb(104 67 103 / 15%),
+    0 3px 8px rgb(100 75 130 / 7%),
+    inset 0 1px 0 var(--ty-rim);
+  backdrop-filter: blur(12px) saturate(115%);
+  -webkit-backdrop-filter: blur(12px) saturate(115%);
+}
+
+[data-singer-theme='tangyu'] .mix-dock:hover {
+  border-color: rgb(153 56 95 / 38%);
 }
 
 /* ==================== MIX DRAWER & MATCH DIALOG ==================== */
@@ -203,7 +294,9 @@ dialog.mix-modal.mix-modal--wide {
 
 @media (prefers-reduced-motion: reduce) {
   .mix-add-btn,
-  .mix-dock {
+  .mix-add-btn svg,
+  .mix-dock,
+  .mix-dock-chevron {
     transition: none;
   }
 }

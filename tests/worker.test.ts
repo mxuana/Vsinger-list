@@ -1,6 +1,7 @@
 import './songbook.test';
 import './stageAlgorithms.test';
-import './stage.test';
+import './studioTools.test';
+import { workerScript } from './stage.test';
 import './mix.test';
 import './mixUI.test';
 import './obs.test';
@@ -15,12 +16,12 @@ import { catalogSQL, accountsSQL } from '../scripts/bootstrap-d1.mjs';
 import { SINGERS } from '../src/data/singers';
 import { normalize, HttpError } from '../worker/profile';
 import { formatSongCommand, getSongPrices, getUniversalGiftSignature, matchesPrice, songBadges, priceFields, previewImport, sortSongsByLength, getEffectiveLength } from '../shared/songs';
-import { findHighlightRanges, matchesPinyinSlots, toPinyinSlots } from '../shared/pinyin';
+import { findHighlightRanges, findSongHighlightRanges, matchesPinyinSlots, toPinyinSlots } from '../shared/pinyin';
 import { hashPassword, randomKey, verifyPassword } from '../worker/security';
 
 const fixture = {
   modules: true,
-  scriptPath: '.wrangler/test/index.js',
+  script: workerScript,
   compatibilityDate: '2026-01-01',
   outboundService: async (req: Request) => {
     const url = new URL(req.url);
@@ -67,6 +68,7 @@ async function client(credential: Credential, url = credential.url, instance = m
   const html = await response.text();
   assert.equal(response.status, 200);
   assert.ok(html.includes('创作者工作台'));
+  assert.match(response.headers.get('content-security-policy')!, /img-src [^;]*blob:/);
   for (const [header, value] of Object.entries({
     'cache-control': 'no-store',
     'referrer-policy': 'no-referrer',
@@ -142,13 +144,20 @@ test('PBKDF2-SHA256 interoperates with Node and uses unique 16-byte salts', asyn
 
 test('preview deduplicates against existing songs and imported rows, sorting is stable', () => {
   const result = previewImport(
-    '画，星空 - 周杰伦、Hello / Adele;HELLO；雨が降る\n海',
-    SINGERS[0].songs.slice(0, 1)
+    '追 - 陈壹千\n追 - 张靓颖\n追 — 张靓颖\n明天，你好\t牛奶咖啡\n失恋无罪-A-Lin\nA-Lin - 原唱 - 现场\nHello / Adele\nHELLO – adele\nA-Lin',
+    [{ ...SINGERS[0].songs[0], title: '追', artist: '陈壹千' }]
   );
-  assert.equal(result.skipped, 2);
-  assert.equal(result.songs[1].artist, 'Adele');
+  assert.equal(result.skipped, 3);
+  assert.deepEqual(result.songs.map(s => [s.title, s.artist]), [
+    ['追', '张靓颖'], ['明天，你好', '牛奶咖啡'], ['失恋无罪', 'A-Lin'],
+    ['A-Lin', '原唱 - 现场'], ['Hello', 'Adele'], ['A-Lin', undefined],
+  ]);
+  const long = '歌'.repeat(201);
+  const over = previewImport(`${long}\n曲名 - ${long}`, []);
+  assert.deepEqual(over.invalid, [{ line: 1, field: 'title' }, { line: 2, field: 'artist' }]);
+  assert.equal(over.songs.length, 0);
   assert.equal(getEffectiveLength('星空（现场）！'), 2);
-  const songs = previewImport('My Day,夜空（版本）！,あの,我,Something,君が好き,她,Go', []).songs;
+  const songs = previewImport('My Day\n夜空（版本）！\nあの\n我\nSomething\n君が好き\n她\nGo', []).songs;
   assert.deepEqual(
     sortSongsByLength(songs.map((s, i) => ({ ...s, id: String(i), style: '流行' }))).map((s) => s.title),
     ['我', '她', '夜空（版本）！', 'あの', '君が好き', 'Go', 'Something', 'My Day']
@@ -203,7 +212,7 @@ test('absent or empty D1 keeps viewer available', async () => {
       if (d1Databases.length)
         await (await empty.getD1Database('DB')).exec('CREATE TABLE singers(id,slug,version,profile)');
       const result = await empty.dispatchFetch(origin + '/api/catalog');
-      assert.equal(result.status, 200);
+      assert.equal(result.status, d1Databases.length ? 404 : 200);
       assert.deepEqual(await result.json(), { version: '', singers: [] });
       assert.equal(await (await empty.dispatchFetch(root.url)).text(), 'viewer /');
     } finally {
@@ -230,6 +239,14 @@ test('catalog and version are locked to one published host, including conflictin
 });
 
 test('unknown production hosts stay isolated and development routes accept a single slug or alias', async () => {
+  for (const path of ['catalog', 'version', 'stage']) {
+    const res = await mf.dispatchFetch('https://moxy.vsinglist.top/api/' + path, { method: 'HEAD' });
+    assert.equal(res.status, 200);
+    assert.equal(await res.text(), '');
+    if (path !== 'stage') {
+      assert.equal((await mf.dispatchFetch('https://preview.example/api/' + path + '?slug=absent')).status, 404);
+    }
+  }
   for (const host of ['unknown.vsinglist.top', 'moxy.other.vsinglist.top']) {
     for (const endpoint of ['catalog', 'version']) {
       const res = await mf.dispatchFetch('https://' + host + '/api/' + endpoint + '?slug=moxy&singer=koi');
@@ -338,6 +355,47 @@ test('only exact hidden paths on the bound host return the editor, including loc
   assert.match(await local.login(), /^vs_session=/);
 });
 
+test('failed conditional session and password writes leave no success audit', async () => {
+  const db = await mf.getD1Database('DB');
+  const c = await client(moxy);
+  const count = () => db.prepare('SELECT COUNT(*) AS n FROM audit_logs').first('n');
+  const beforeLogin = await count();
+  await db.exec('CREATE TRIGGER skip_session BEFORE INSERT ON sessions BEGIN SELECT RAISE(IGNORE); END;');
+  try {
+    assert.equal((await c.api('session', { password: moxy.password })).status, 401);
+    assert.equal(await count(), beforeLogin);
+  } finally {
+    await db.exec('DROP TRIGGER skip_session');
+  }
+  await c.login();
+  assert.equal(await count(), Number(beforeLogin) + 1);
+  await db.exec('CREATE TRIGGER skip_password BEFORE UPDATE ON accounts BEGIN SELECT RAISE(IGNORE); END;');
+  try {
+    assert.equal((await c.api('password', { oldPassword: moxy.password, password: randomKey() })).status, 401);
+    assert.equal(await count(), Number(beforeLogin) + 1);
+  } finally {
+    await db.exec('DROP TRIGGER skip_password');
+  }
+});
+
+test('same-host cookie must match the selected entry before returning a session', async () => {
+  const db = await mf.getD1Database('DB');
+  const singer = await client(moxy);
+  await singer.login();
+  await db.exec("UPDATE entry_keys SET host='moxy.vsinglist.top' WHERE account_id='root'");
+  try {
+    const mismatch = await singer.api('session', undefined, { 'X-Entry': new URL(root.url).pathname.slice(1) });
+    assert.equal(mismatch.data.reauthenticate, true);
+    assert.equal(mismatch.data.info.name, '白昼声场');
+    assert.equal(mismatch.data.csrf, undefined);
+    assert.equal(mismatch.data.role, undefined);
+    assert.equal((await singer.api('session')).data.role, 'singer');
+    assert.equal((await singer.api('session', undefined, { 'X-Entry': '' })).status, 401);
+  } finally {
+    await db.exec("UPDATE entry_keys SET host='vsinglist.top' WHERE account_id='root'");
+  }
+});
+
 test('built login, singer workbench and themed admin switch run in DOM', async () => {
   await loginUI(mf, moxy);
   await loginUI(mf, root, true);
@@ -370,6 +428,10 @@ test('command formatting, featured pinning and Chinese pinyin initials matching 
   assert.equal(getUniversalGiftSignature(SINGERS[0].songs), null);
   assert.equal(getUniversalGiftSignature(SINGERS[3].songs), null);
 
+  for (const [text, query] of [['张靓颖', 'zly'], ['参商', 'ss'], ['云裳羽衣曲', 'ycyyq'], ['Lao乾妈', 'laogm']]) {
+    assert.ok(matchesPinyinSlots(toPinyinSlots(text), query), text);
+  }
+  assert.deepEqual(findSongHighlightRanges('笼', '张碧晨', 'lzbc'), { title: [[0, 1]], artist: [[0, 3]] });
   assert.equal(matchesPinyinSlots(toPinyinSlots('天后'), 'th'), true);
   assert.equal(matchesPinyinSlots(toPinyinSlots('陈势安'), 'csa'), true);
   assert.equal(matchesPinyinSlots(toPinyinSlots('起风了'), 'qfl'), true);
@@ -446,6 +508,11 @@ test('avatar proxy only reads the stored target and checks DNS, redirects, MIME 
       '192.168.0.1', '100.64.1.2', '[::1]', '[::ffff:127.0.0.1]', '[fe80::1]', 'mixed.example', 'user@cdn.example'])
       assert.equal((await set('https://' + host + '/pic')).status, 400, host);
     assert.equal((await set('http://cdn.example/pic')).status, 400);
+    assert.equal((await set('https://cdn.example:8443/pic')).status, 400);
+    assert.throws(() => normalize({ ...SINGERS[0], avatar: 'https://cdn.example:8443/pic' }, 'moxy'), HttpError);
+    const normalized = normalize({ ...SINGERS[0], avatar: 'https://cdn.example:443/pic',
+      wishEnabled: false, wishNote: '<hidden>' }, 'moxy');
+    assert.equal(JSON.parse(normalized).wishNote, undefined);
     assert.equal((await set('https://cdn.example/redirect')).status, 400);
     assert.equal((await set('https://cdn.example/text')).status, 415);
     assert.equal((await set('https://cdn.example/fake')).status, 415);
@@ -526,6 +593,18 @@ test('admin publishes full 1004-song catalog, creates singer, resets password, r
   assert.deepEqual(await (await mf.dispatchFetch(publicUrl)).json(), {
     version: newSinger.id + '.1', volume: 5, singers: [created.profile],
   });
+  const db = await mf.getD1Database('DB');
+  for (const [action, table, column] of [['reset', 'accounts', 'id'], ['rotate', 'entry_keys', 'account_id']]) {
+    const before = (await a('admin/audit')).data;
+    await db.exec(`CREATE TRIGGER skip_write BEFORE UPDATE ON ${table} WHEN OLD.${column}='${newSinger.id}' BEGIN SELECT RAISE(IGNORE); END;`);
+    try {
+      assert.equal((await a(path + action, {})).status, 404);
+      assert.deepEqual((await a('admin/audit')).data, before);
+      assert.equal((await c.api('me/profile')).status, 200);
+    } finally {
+      await db.exec('DROP TRIGGER skip_write');
+    }
+  }
   const reset = (await a(path + 'reset', {})).data;
   assert.equal((await c.api('me/profile')).status, 401);
   const d = await client({ ...newSinger, ...reset });
@@ -630,7 +709,7 @@ test('subdomain HTML injects per-singer OpenGraph metadata and escapes HTML safe
         ASSETS: () =>
           new Response(
             '<!doctype html><html><head><title>白昼声场</title></head><body><div id="root"></div></body></html>',
-            { headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+            { headers: { 'Content-Type': 'text/html; charset=utf-8', ETag: '"static"', 'Last-Modified': 'Sun, 01 Jan 2023 00:00:00 GMT' } }
           ),
       },
     })
@@ -656,8 +735,31 @@ test('subdomain HTML injects per-singer OpenGraph metadata and escapes HTML safe
     assert.ok(tangyuHtml.includes('og:image" content="https://tangyu.vsinglist.top/avatars/tangyu.jpg"'));
 
     const unknown = await htmlInstance.dispatchFetch('https://unknown.vsinglist.top/');
-    assert.equal(unknown.status, 200);
-    assert.ok((await unknown.text()).includes('<title>白昼声场</title>'));
+    assert.equal(unknown.status, 404);
+    assert.match(unknown.headers.get('content-type')!, /text\/html/);
+    assert.match(await unknown.text(), /未找到该歌单/);
+    const url = 'https://linsuyue.vsinglist.top/';
+    const head = await htmlInstance.dispatchFetch(url, { method: 'HEAD' });
+    assert.equal(head.status, res.status);
+    assert.equal(await head.text(), '');
+    assert.equal(head.headers.get('cache-control'), res.headers.get('cache-control'));
+    for (const r of [head, res]) {
+      assert.equal(r.headers.get('etag'), null);
+      assert.equal(r.headers.get('last-modified'), null);
+    }
+    const post = await htmlInstance.dispatchFetch(url, { method: 'POST' });
+    assert.equal(post.status, 405);
+    assert.equal(post.headers.get('allow'), 'GET, HEAD');
+    const db = await htmlInstance.getD1Database('DB');
+    const bio = '声'.repeat(139) + '🎵';
+    await db.prepare(`UPDATE singers SET version=version+1,
+      profile=json_set(profile,'$.name',?,'$.subtitle',?,'$.avatar',?) WHERE id='linsuyue'`)
+      .bind('$$<星>', bio + '尾', 'https://cdn.example/pic').run();
+    const escaped = await (await htmlInstance.dispatchFetch(url)).text();
+    assert.ok(escaped.includes('<title>$$&lt;星&gt; · 专属歌单</title>'));
+    assert.ok(escaped.includes(`og:description" content="${bio}"`));
+    assert.match(escaped, /\/api\/avatar\/linsuyue\?v=[a-f0-9]{8}/);
+    assert.ok(!escaped.includes('cdn.example'));
   } finally {
     await htmlInstance.dispose();
   }
@@ -714,6 +816,27 @@ test('wish pool is disabled by default, enforces toggle/dedup/rate-limit, and is
   assert.equal((await c.api('me/wishes/action', { wishId: listed.wishes[0].id, wishAction: 'done' })).status, 200);
   assert.equal((await c.api('me/wishes/action', { wishAction: 'clear_all' })).status, 200);
   assert.equal((await c.api('me/wishes')).data.wishes.length, 0);
+
+  const db = await mf.getD1Database('DB');
+  await db.exec("INSERT INTO wish_rate_limits VALUES('expired',5,0)");
+  const burst = await Promise.all(Array.from({ length: 10 }, () =>
+    postWish('linsuyue', { title: '并发测试' }, '203.0.113.20')));
+  assert.equal(burst.filter(r => r.status === 200).length, 5);
+  assert.equal(burst.filter(r => r.status === 429).length, 5);
+  assert.equal(await db.prepare("SELECT count FROM wish_rate_limits WHERE key='expired'").first(), null);
+  const voted = (await c.api('me/wishes')).data.wishes[0];
+  assert.equal(voted.votes, 5);
+  assert.equal((await c.api('me/wishes/action', { wishId: voted.id, wishAction: 'done' })).status, 200);
+  await db.prepare(`WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<199)
+    INSERT INTO song_wishes(singer_id,norm_key,title) SELECT 'linsuyue','song'||x,'song'||x FROM n`).run();
+  const finalSlot = await Promise.all([1, 2, 3].map(i =>
+    postWish('linsuyue', { title: '争抢最后一位' + i }, '203.0.113.3' + i)));
+  assert.deepEqual(finalSlot.map(r => r.status).sort(), [200, 429, 429]);
+  assert.equal((await postWish('linsuyue', { title: '并发测试' }, '203.0.113.40')).status, 429);
+  assert.equal((await c.api('me/wishes/action', { wishId: voted.id, wishAction: 'reopen' })).status, 429);
+  assert.equal((await postWish('linsuyue', { title: 'song1' }, '203.0.113.41')).status, 200);
+  assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM song_wishes WHERE singer_id='linsuyue' AND status='open'").first('n'), 200);
+  assert.equal((await c.api('me/wishes/action', { wishAction: 'clear_all' })).status, 200);
 
   // Restore linsuyue back to wishEnabled: undefined
   assert.equal(

@@ -378,6 +378,14 @@ export async function newFeaturesUI() {
     setInput('csa');
     await until(() => d.querySelectorAll('[data-song-id]').length === 1, 'pinyin artist match');
     assert.equal(d.querySelector('[data-song-id]')?.getAttribute('data-song-id'), 'old-1');
+    // Cross-field pinyin search "thcs" matches "天后" + "陈势" and highlights both title and artist
+    setInput('thcs');
+    await until(
+      () =>
+        d.querySelectorAll('[data-song-id]').length === 1 &&
+        d.querySelectorAll('[data-song-id="old-1"] mark').length === 2,
+      'cross-field highlights both title and artist'
+    );
     setInput('');
     await until(() => d.querySelectorAll('[data-song-id]').length === 3, 'clear search');
     // Dismiss recent notice updates localStorage

@@ -18,12 +18,17 @@ import {
   type BingoState,
 } from '../../shared/liveStage';
 import { generateBingo, stagePool } from '../../shared/stageGenerator';
+import { getSongPrices } from '../../shared/songs';
 import type { StageController } from './useStage';
 
 export interface BingoBoardProps {
   singer: SingerProfile;
   stage: StageController;
   onNotify: (msg: string, kind?: 'ok' | 'err') => void;
+}
+
+export function validBingoMask(b: BingoState) {
+  return b.q.reduce((mask, index, i) => index < 0 ? mask & ~(1 << i) : mask, b.mask);
 }
 
 export function BingoBoard({ singer, stage, onNotify }: BingoBoardProps) {
@@ -33,7 +38,9 @@ export function BingoBoard({ singer, stage, onNotify }: BingoBoardProps) {
   const [freeOnly, setFreeOnly] = useState(false);
   const [excludeSc, setExcludeSc] = useState(true);
   const [excludeHighTier, setExcludeHighTier] = useState(true);
-  const [celebrateText, setCelebrateText] = useState('');
+  const [preset, setPreset] = useState<BingoMode>('open');
+  const locked = stage.status === 'loading' || stage.status === 'conflict' || stage.status === 'error';
+  const hasPrices = songs.some((s) => getSongPrices(s).length > 0);
 
   const songIndexById = useMemo(() => {
     const map = new Map<string, number>();
@@ -52,15 +59,15 @@ export function BingoBoard({ singer, stage, onNotify }: BingoBoardProps) {
     [songs, freeOnly, excludeSc, excludeHighTier]
   );
 
-  const completedLines = useMemo(() => (board ? bingoLines(board.mask) : []), [board]);
+  const completedLines = useMemo(() => (board ? bingoLines(validBingoMask(board)) : []), [board]);
   const winningCells = useMemo(() => {
     let union = 0;
     for (const line of completedLines) union |= line;
     return union;
   }, [completedLines]);
 
-  const commitBoard = (next: BingoState | null) => {
-    stage.commit((prev) => ({ ...prev, b: next }));
+  const changeBoard = (change: (b: BingoState) => BingoState) => {
+    stage.commit((prev) => prev.b ? { ...prev, b: change(prev.b) } : prev);
   };
 
   const handleGenerate = () => {
@@ -70,76 +77,48 @@ export function BingoBoard({ singer, stage, onNotify }: BingoBoardProps) {
     }
     const picked = generateBingo(pool);
     const indices = picked.map((s) => songIndexById.get(s.id)!);
-    setCelebrateText('');
-    commitBoard({
-      q: indices,
-      mask: 0,
-      mode: board?.mode ?? 'open',
-      live: board?.live ?? true,
-    });
+    stage.commit((prev) => ({
+      ...prev,
+      b: { q: indices, mask: 0, mode: prev.b?.mode ?? preset, live: prev.b?.live ?? false },
+    }));
     onNotify('已生成全新的 3×3 宾果盘面');
   };
 
   const handleToggleCell = (cellIndex: number) => {
-    if (!board) return;
-    const prevLines = bingoLines(board.mask);
-    const nextMask = board.mask ^ (1 << cellIndex);
-    const nextLines = bingoLines(nextMask);
-    const newlyCompleted = nextLines.filter((line) => !prevLines.includes(line));
-
-    if (newlyCompleted.length > 0) {
-      setCelebrateText(
-        newlyCompleted.length > 1
-          ? `BINGO! 本次同时达成 ${newlyCompleted.length} 条连线（共 ${nextLines.length} 条）`
-          : `BINGO! 达成第 ${nextLines.length} 条连线`
-      );
-    } else if (nextLines.length === 0) {
-      setCelebrateText('');
-    }
-
-    commitBoard({ ...board, mask: nextMask });
+    changeBoard((b) => b.q[cellIndex] < 0 ? b : {
+      ...b, mask: validBingoMask(b) ^ (1 << cellIndex),
+    });
   };
 
   const handleReplaceCell = (cellIndex: number) => {
-    if (!board) return;
-    const used = new Set(board.q);
-    const candidates = pool.filter((s) => {
-      const idx = songIndexById.get(s.id);
-      return idx !== undefined && !used.has(idx);
+    if (board?.live && !window.confirm('OBS 同步中，确定更换这首歌并清除该格打卡？')) return;
+    changeBoard((b) => {
+      const used = new Set(b.q);
+      const candidates = pool.map((s) => songIndexById.get(s.id)!).filter((i) => !used.has(i));
+      if (!candidates.length) {
+        onNotify('当前筛选池中没有其他可替换曲目', 'err');
+        return b;
+      }
+      const q = b.q.slice();
+      q[cellIndex] = candidates[Math.floor(Math.random() * candidates.length)];
+      return { ...b, q, mask: b.mask & ~(1 << cellIndex) };
     });
-    if (candidates.length === 0) {
-      onNotify('当前筛选池中没有其他可替换曲目', 'err');
-      return;
-    }
-    const chosen = candidates[Math.floor(Math.random() * candidates.length)];
-    const chosenIdx = songIndexById.get(chosen.id)!;
-    const nextQ = board.q.slice();
-    nextQ[cellIndex] = chosenIdx;
-    // Clear check mark on the replaced cell.
-    const nextMask = board.mask & ~(1 << cellIndex);
-    setCelebrateText('');
-    commitBoard({ ...board, q: nextQ, mask: nextMask });
   };
 
   const handleModeChange = (mode: BingoMode) => {
-    if (!board || board.mode === mode) return;
-    commitBoard({ ...board, mode });
+    setPreset(mode);
+    if (board) changeBoard((b) => ({ ...b, mode }));
   };
 
   const handleResetChecks = () => {
-    if (!board) return;
-    setCelebrateText('');
-    commitBoard({ ...board, mask: 0 });
+    changeBoard((b) => ({ ...b, mask: 0 }));
     onNotify('已重置全部打卡状态，保留当前九宫格曲目');
   };
 
-  const handleToggleLive = () => {
-    if (!board) return;
-    commitBoard({ ...board, live: !board.live });
-  };
-
+  const handleToggleLive = () => changeBoard((b) => ({ ...b, live: !b.live }));
+  const mask = board ? validBingoMask(board) : 0;
   const checkedCount = board
-    ? Array.from({ length: 9 }, (_, i) => (board.mask >> i) & 1).reduce((a, b) => a + b, 0)
+    ? Array.from({ length: 9 }, (_, i) => (mask >> i) & 1).reduce((a, b) => a + b, 0)
     : 0;
 
   return (
@@ -151,17 +130,17 @@ export function BingoBoard({ singer, stage, onNotify }: BingoBoardProps) {
             <span>3×3 点歌宾果翻牌台</span>
           </h2>
           <p className="toolLead">
-            支持明牌与盲盒两种玩法，翻牌自动同步至 OBS 挂件。盲盒模式下，未翻开的格子不会向公开接口暴露歌名。
+            支持明牌与盲盒两种玩法，开启 OBS 同步后，翻牌会实时更新挂件。盲盒模式下，未翻开的格子不会向公开接口暴露歌名。
           </p>
         </div>
 
         <div className="row">
-          <button type="button" className="btn primary" onClick={handleGenerate}>
+          <button type="button" className="btn primary" disabled={locked} onClick={handleGenerate}>
             <Shuffle />
             {board ? '重新生成九宫格' : '生成九宫格'}
           </button>
           {board && (
-            <button type="button" className="btn sm" onClick={handleResetChecks}>
+            <button type="button" className="btn sm" disabled={locked} onClick={handleResetChecks}>
               <RotateCcw />
               重置打卡
             </button>
@@ -185,8 +164,15 @@ export function BingoBoard({ singer, stage, onNotify }: BingoBoardProps) {
         </div>
       )}
 
+      {stage.status === 'error' && (
+        <div className="toolErrorBanner" role="alert">
+          <span>{stage.error}</span>
+          <button type="button" className="btn sm" onClick={stage.retry}>重试同步</button>
+        </div>
+      )}
+
       <div className="bingoToolbar">
-        <div className="row">
+        {hasPrices && <div className="row">
           <button
             type="button"
             className="btn sm"
@@ -213,46 +199,47 @@ export function BingoBoard({ singer, stage, onNotify }: BingoBoardProps) {
           >
             排除舰长 / 提督 / 总督
           </button>
-        </div>
+        </div>}
 
-        {board && (
-          <div className="row">
-            <div className="segSwitch" role="group" aria-label="宾果玩法模式">
-              <button
-                type="button"
-                aria-pressed={board.mode === 'open'}
-                onClick={() => handleModeChange('open')}
-              >
-                <Eye style={{ width: 13, height: 13, marginRight: 4 }} />
-                明牌展示
-              </button>
-              <button
-                type="button"
-                aria-pressed={board.mode === 'blind'}
-                onClick={() => handleModeChange('blind')}
-              >
-                <EyeOff style={{ width: 13, height: 13, marginRight: 4 }} />
-                盲盒翻牌
-              </button>
-            </div>
-
+        <div className="row">
+          <div className="segSwitch" role="group" aria-label="宾果玩法模式">
             <button
               type="button"
-              className={'btn sm' + (board.live ? ' primary' : '')}
-              aria-pressed={board.live}
-              onClick={handleToggleLive}
+              disabled={locked}
+              aria-pressed={(board?.mode ?? preset) === 'open'}
+              onClick={() => handleModeChange('open')}
             >
-              <Radio />
-              {board.live ? 'OBS 同步：开' : 'OBS 同步：关'}
+              <Eye style={{ width: 13, height: 13, marginRight: 4 }} />
+              明牌展示
+            </button>
+            <button
+              type="button"
+              disabled={locked}
+              aria-pressed={(board?.mode ?? preset) === 'blind'}
+              onClick={() => handleModeChange('blind')}
+            >
+              <EyeOff style={{ width: 13, height: 13, marginRight: 4 }} />
+              盲盒翻牌
             </button>
           </div>
-        )}
+
+          {board && <button
+            disabled={locked}
+            type="button"
+            className={'btn sm' + (board.live ? ' primary' : '')}
+            aria-pressed={board.live}
+            onClick={handleToggleLive}
+          >
+            <Radio />
+            {board.live ? 'OBS 同步：开' : 'OBS 同步：关'}
+          </button>}
+        </div>
       </div>
 
-      {celebrateText && (
+      {completedLines.length > 0 && (
         <div className="bingoCelebrateBanner" role="status">
           <Sparkles />
-          <strong>{celebrateText}</strong>
+          <strong>BINGO! 已达成 {completedLines.length} 条连线</strong>
         </div>
       )}
 
@@ -262,7 +249,7 @@ export function BingoBoard({ singer, stage, onNotify }: BingoBoardProps) {
           <button
             type="button"
             className="btn primary"
-            disabled={pool.length < 9}
+            disabled={locked || pool.length < 9}
             onClick={handleGenerate}
           >
             <Shuffle />
@@ -286,7 +273,7 @@ export function BingoBoard({ singer, stage, onNotify }: BingoBoardProps) {
           <div className="bingoGrid" role="grid" aria-label="3×3 宾果九宫格">
             {board.q.map((songIdx, cellIdx) => {
               const song = resolveStageSong(songs, songIdx);
-              const checked = ((board.mask >> cellIdx) & 1) === 1;
+              const checked = ((mask >> cellIdx) & 1) === 1;
               const inWinLine = ((winningCells >> cellIdx) & 1) === 1;
               const num = String(cellIdx + 1).padStart(2, '0');
               return (
@@ -303,6 +290,7 @@ export function BingoBoard({ singer, stage, onNotify }: BingoBoardProps) {
                   <button
                     type="button"
                     className="bingoCellMain"
+                    disabled={locked || !song}
                     aria-pressed={checked}
                     onClick={() => handleToggleCell(cellIdx)}
                   >
@@ -332,6 +320,7 @@ export function BingoBoard({ singer, stage, onNotify }: BingoBoardProps) {
                     <button
                       type="button"
                       className="btn ghost sm"
+                      disabled={locked}
                       onClick={() => handleReplaceCell(cellIdx)}
                     >
                       <RefreshCw />

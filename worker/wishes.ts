@@ -8,6 +8,8 @@ import { digest } from './security';
 const RATE_WINDOW_SEC = 3600;
 const RATE_MAX = 5;
 const MAX_OPEN_WISHES = 200;
+const poolFull = '许愿池暂时装满啦，等主播整理后再来投递吧';
+const hasRoom = "(SELECT COUNT(*) FROM song_wishes WHERE singer_id=? AND status='open') < ?";
 
 export interface WishRow {
   id: number;
@@ -94,62 +96,39 @@ export async function submitPublicWish(request: Request, db: D1Database, url: UR
     'local';
   const rateKey = await digest(`${row.id}:${ip}`);
   const now = Math.floor(Date.now() / 1000);
-  const rl = await db
-    .prepare('SELECT count, reset_at FROM wish_rate_limits WHERE key=?')
-    .bind(rateKey)
-    .first<{ count: number; reset_at: number }>();
-  if (rl && rl.reset_at > now && rl.count >= RATE_MAX) {
-    check(false, '投递太频繁啦，一小时后再来许愿吧', 429);
-  }
-
-  const existing = await db
-    .prepare('SELECT id, title, votes, status FROM song_wishes WHERE singer_id=? AND norm_key=?')
-    .bind(row.id, normKey)
-    .first<{ id: number; title: string; votes: number; status: string }>();
-
-  if (!existing) {
-    const openCount = await db
-      .prepare("SELECT COUNT(*) AS n FROM song_wishes WHERE singer_id=? AND status='open'")
-      .bind(row.id)
-      .first<number>('n');
-    check((openCount ?? 0) < MAX_OPEN_WISHES, '许愿池暂时装满啦，等主播整理后再来投递吧', 429);
-  }
-
-  const nextCount = rl && rl.reset_at > now ? rl.count + 1 : 1;
-  const nextReset = rl && rl.reset_at > now ? rl.reset_at : now + RATE_WINDOW_SEC;
-
-  await db.batch([
-    db
-      .prepare(
-        `INSERT INTO wish_rate_limits(key, count, reset_at) VALUES(?, ?, ?)
-         ON CONFLICT(key) DO UPDATE SET count=excluded.count, reset_at=excluded.reset_at`
-      )
-      .bind(rateKey, nextCount, nextReset),
-    db
-      .prepare(
-        `INSERT INTO song_wishes(singer_id, norm_key, title, artist, note, votes, status, created_at, updated_at)
-         VALUES(?, ?, ?, ?, ?, 1, 'open', unixepoch(), unixepoch())
-         ON CONFLICT(singer_id, norm_key) DO UPDATE SET
-           votes = CASE WHEN song_wishes.status = 'open' THEN song_wishes.votes + 1 ELSE 1 END,
-           artist = CASE WHEN song_wishes.artist = '' THEN excluded.artist ELSE song_wishes.artist END,
-           note = CASE WHEN excluded.note <> '' THEN excluded.note ELSE song_wishes.note END,
-           status = 'open',
-           updated_at = unixepoch()`
-      )
-      .bind(row.id, normKey, title, artist, note),
+  const [, rate, wish] = await db.batch<{ title: string; votes: number }>([
+    db.prepare('DELETE FROM wish_rate_limits WHERE reset_at<=?').bind(now),
+    db.prepare(
+      `INSERT INTO wish_rate_limits(key, count, reset_at) VALUES(?, 1, ?)
+       ON CONFLICT(key) DO UPDATE SET
+         count = CASE WHEN reset_at <= ? THEN 1 ELSE count + 1 END,
+         reset_at = CASE WHEN reset_at <= ? THEN ? ELSE reset_at END
+       WHERE reset_at <= ? OR count < ?`
+    ).bind(rateKey, now + RATE_WINDOW_SEC, now, now, now + RATE_WINDOW_SEC, now, RATE_MAX),
+    // changes() gates this statement on the preceding rate reservation.
+    // An open wish can still receive votes at capacity, without consuming a slot.
+    db.prepare(
+      `INSERT INTO song_wishes(singer_id, norm_key, title, artist, note, votes, status, created_at, updated_at)
+       SELECT ?, ?, ?, ?, ?, 1, 'open', unixepoch(), unixepoch()
+       WHERE changes()=1 AND EXISTS (SELECT 1 FROM singers WHERE id=?)
+         AND (EXISTS (SELECT 1 FROM song_wishes WHERE singer_id=? AND norm_key=? AND status='open')
+              OR ${hasRoom})
+       ON CONFLICT(singer_id, norm_key) DO UPDATE SET
+         votes = CASE WHEN song_wishes.status = 'open' THEN song_wishes.votes + 1 ELSE 1 END,
+         artist = CASE WHEN song_wishes.artist = '' THEN excluded.artist ELSE song_wishes.artist END,
+         note = CASE WHEN excluded.note <> '' THEN excluded.note ELSE song_wishes.note END,
+         status = 'open',
+         updated_at = unixepoch()
+       RETURNING title, votes`
+    ).bind(row.id, normKey, title, artist, note, row.id, row.id, normKey, row.id, MAX_OPEN_WISHES),
   ]);
-
-  const saved = await db
-    .prepare('SELECT title, votes FROM song_wishes WHERE singer_id=? AND norm_key=?')
-    .bind(row.id, normKey)
-    .first<{ title: string; votes: number }>();
-
-  return json({
-    ok: true,
-    merged: Boolean(existing && existing.status === 'open'),
-    title: saved?.title ?? title,
-    votes: saved?.votes ?? 1,
-  });
+  check(rate.meta.changes === 1, '投递太频繁啦，一小时后再来许愿吧', 429);
+  const saved = wish.results[0];
+  if (!saved) {
+    check(await db.prepare('SELECT 1 FROM singers WHERE id=?').bind(row.id).first(), '未找到对应歌单', 404);
+    check(false, poolFull, 429);
+  }
+  return json({ ok: true, merged: saved.votes > 1, title: saved.title, votes: saved.votes });
 }
 
 export async function listStudioWishes(c: Context, singerId: string) {
@@ -186,9 +165,19 @@ export async function mutateStudioWish(
   }
   check(action === 'done' || action === 'reopen' || action === 'hide', '不支持的操作');
   const nextStatus = action === 'done' ? 'done' : action === 'reopen' ? 'open' : 'hidden';
-  const res = await c
-    .sql('UPDATE song_wishes SET status=?, updated_at=unixepoch() WHERE id=? AND singer_id=?', nextStatus, id, singerId)
-    .run();
+  const res = await c.sql(
+    `UPDATE song_wishes SET status=?, updated_at=unixepoch()
+     WHERE id=? AND singer_id=? AND EXISTS (SELECT 1 FROM singers WHERE id=?)
+       AND (? <> 'open' OR status='open' OR ${hasRoom})`,
+    nextStatus, id, singerId, singerId, nextStatus, singerId, MAX_OPEN_WISHES
+  ).run();
+  if (!res.meta.changes && action === 'reopen') {
+    const exists = await c.sql(
+      'SELECT 1 FROM song_wishes w JOIN singers s ON s.id=w.singer_id WHERE w.id=? AND w.singer_id=?',
+      id, singerId
+    ).first();
+    check(!exists, poolFull, 429);
+  }
   check(res.meta.changes === 1, '许愿记录不存在', 404);
   return json({ ok: true });
 }

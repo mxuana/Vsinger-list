@@ -8,6 +8,7 @@ export interface UseStageOptions {
   version: string;
   canSync: boolean;
   getCsrf: () => string;
+  onCatalogVersionChange?: (version: string) => Promise<void> | void;
 }
 
 export interface StageController {
@@ -29,13 +30,15 @@ function emptySnapshot(version: string): StageSnapshot {
   };
 }
 
-export function useStage({ singerId, version, canSync, getCsrf }: UseStageOptions): StageController {
+export function useStage({ singerId, version, canSync, getCsrf, onCatalogVersionChange }: UseStageOptions): StageController {
   const [snapshot, setSnapshot] = useState<StageSnapshot>(() => emptySnapshot(version));
-  const [status, setStatus] = useState<StageSyncStatus>('idle');
+  const [status, setStatus] = useState<StageSyncStatus>(canSync ? 'loading' : 'idle');
   const [error, setError] = useState('');
 
   const snapshotRef = useRef(snapshot);
-  snapshotRef.current = snapshot;
+  const catalogChange = useRef(onCatalogVersionChange);
+  catalogChange.current = onCatalogVersionChange;
+  const blocked = useRef(canSync);
 
   const versionRef = useRef(version);
   versionRef.current = version;
@@ -55,10 +58,13 @@ export function useStage({ singerId, version, canSync, getCsrf }: UseStageOption
 
   const reload = useCallback(async () => {
     const myEpoch = ++epochRef.current;
+    blocked.current = canSync;
+    inFlightRef.current = false;
     pendingStateRef.current = null;
     lastFailedStateRef.current = null;
     if (!canSync) {
-      setSnapshot(emptySnapshot(versionRef.current));
+      snapshotRef.current = emptySnapshot(versionRef.current);
+      setSnapshot(snapshotRef.current);
       setStatus('idle');
       setError('');
       return;
@@ -77,6 +83,16 @@ export function useStage({ singerId, version, canSync, getCsrf }: UseStageOption
         setError(data.error || '读取实时舞台失败');
         return;
       }
+      if (data.version !== versionRef.current) {
+        await catalogChange.current?.(data.version);
+        if (!mountedRef.current || myEpoch !== epochRef.current) return;
+        if (data.version !== versionRef.current) {
+          setStatus('conflict');
+          setError('曲库版本已变更，请重新载入最新进度');
+          return;
+        }
+      }
+      blocked.current = false;
       snapshotRef.current = data;
       setSnapshot(data);
       setStatus('saved');
@@ -116,10 +132,11 @@ export function useStage({ singerId, version, canSync, getCsrf }: UseStageOption
           state: nextState,
         }),
       });
-      const data = (await res.json()) as StageSnapshot & { error?: string };
+      const data = (res.ok ? await res.json() : await res.json().catch(() => ({}))) as StageSnapshot & { error?: string };
       if (!mountedRef.current || myEpoch !== epochRef.current) return;
 
       if (res.status === 409) {
+        blocked.current = true;
         pendingStateRef.current = null;
         lastFailedStateRef.current = null;
         setStatus('conflict');
@@ -127,7 +144,9 @@ export function useStage({ singerId, version, canSync, getCsrf }: UseStageOption
         return;
       }
       if (!res.ok) {
-        lastFailedStateRef.current = nextState;
+        blocked.current = res.status >= 400 && res.status < 500 && res.status !== 429;
+        lastFailedStateRef.current = blocked.current ? null : pendingStateRef.current ?? nextState;
+        pendingStateRef.current = null;
         setStatus('error');
         setError(data.error || '舞台同步失败，请稍后重试');
         return;
@@ -144,12 +163,14 @@ export function useStage({ singerId, version, canSync, getCsrf }: UseStageOption
       }
     } catch {
       if (!mountedRef.current || myEpoch !== epochRef.current) return;
-      lastFailedStateRef.current = nextState;
+      lastFailedStateRef.current = pendingStateRef.current ?? nextState;
+      pendingStateRef.current = null;
       setStatus('error');
       setError('网络连接中断，点击重试以重新同步');
     } finally {
+      if (myEpoch !== epochRef.current) return;
       inFlightRef.current = false;
-      if (mountedRef.current && myEpoch === epochRef.current && pendingStateRef.current) {
+      if (mountedRef.current && pendingStateRef.current) {
         void flush();
       }
     }
@@ -158,6 +179,9 @@ export function useStage({ singerId, version, canSync, getCsrf }: UseStageOption
   const commit = useCallback(
     (updater: (prev: LiveStage) => LiveStage) => {
       const current = snapshotRef.current;
+      if (canSync && (blocked.current || current.version !== versionRef.current)) return;
+      // Queued edits share the epoch of the outstanding PUT, including its rev.
+      if (!inFlightRef.current) ++epochRef.current;
       const nextState = updater(current.state);
       const optimistic: StageSnapshot = {
         ...current,
@@ -181,14 +205,19 @@ export function useStage({ singerId, version, canSync, getCsrf }: UseStageOption
 
   const retry = useCallback(() => {
     if (!canSync) return;
-    const target = lastFailedStateRef.current ?? snapshotRef.current.state;
+    if (blocked.current) {
+      void reload();
+      return;
+    }
+    const target = lastFailedStateRef.current;
+    if (!target) return;
     pendingStateRef.current = target;
     void flush();
-  }, [canSync, flush]);
+  }, [canSync, flush, reload]);
 
   return {
     snapshot,
-    status,
+    status: snapshot.version !== version && status === 'saved' ? 'loading' : status,
     error,
     canSync,
     reload,

@@ -39,6 +39,23 @@ export function WishModal({
     }
   }, [open, initialTitle]);
 
+  useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.documentElement.style.overflow;
+    document.documentElement.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.documentElement.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open, onClose]);
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (submitting) return;
@@ -94,7 +111,7 @@ export function WishModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.975 }}
             transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
-            className="relative z-10 w-full max-w-[440px] overflow-hidden rounded-3xl p-6 shadow-2xl ring-1 ring-black/10"
+            className="sea-dialog relative z-10 max-h-[92dvh] w-full max-w-[440px] overflow-y-auto overscroll-contain rounded-3xl p-6 shadow-2xl ring-1 ring-black/10"
             style={{ background: singer.theme.bgPage }}
           >
             <div

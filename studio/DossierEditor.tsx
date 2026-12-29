@@ -7,7 +7,26 @@ type Props = {
   update: (dossier: SingerDossier | undefined) => void;
 };
 
+export const invalidPlainText = (value: string) => /[<>\x00-\x08\x0b\x0c\x0e-\x1f]/.test(value);
+
+export function dossierError(dossier?: SingerDossier) {
+  if (!dossier) return '';
+  const values = Object.values(dossier).flatMap((value) => Array.isArray(value)
+    ? value.flatMap((row) => Object.values(row)) : [value]);
+  if (values.some((value) => typeof value === 'string' && invalidPlainText(value))) {
+    return '角色档案不能含尖括号或控制字符，请使用纯文本';
+  }
+  const incomplete = (a: string, b: string) => Boolean(a?.trim()) !== Boolean(b?.trim());
+  if (dossier.profileFacts?.some((r) => incomplete(r.label, r.value)) ||
+      dossier.guardPerks?.some((r) => incomplete(r.tier, r.items)) ||
+      dossier.bonusItems?.some((r) => incomplete(r.label, r.reward))) {
+    return '请成对填写档案属性、舰礼和活动奖励，或清空对应行';
+  }
+  return '';
+}
+
 export function DossierEditor({ dossier = {}, update }: Props) {
+  const error = dossierError(dossier);
   function field(
     key: 'fanGroup' | 'musicAccount' | 'lore' | 'bonusTitle' | 'bonusNote',
     label: string,
@@ -67,7 +86,7 @@ export function DossierEditor({ dossier = {}, update }: Props) {
 
   return (
     <details className="sheet dossierEditor">
-      <summary>角色档案与舰礼说明（可选）</summary>
+      <summary>角色档案与舰礼说明（可选）{error && <span className="loginError"> · {error}</span>}</summary>
       <div className="line">
         <small>仅展示已填写的内容。全部留空并发布后，观众页将隐藏入口。</small>
         {Object.keys(dossier).length > 0 && (

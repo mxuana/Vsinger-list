@@ -1,5 +1,7 @@
 import qrcode from 'qrcode-generator';
 import type { SingerProfile, SongItem } from '../../src/types';
+import { drawRoundedRectPath, sanitizeFilename } from '../../shared/canvasUtils';
+import { safeLoadFonts } from '../../shared/abort';
 import { MiniZip } from '../../shared/miniZip';
 import { drawAvatar, fitText, loadAvatarBitmap, mixHex } from '../../shared/tonightCard';
 
@@ -54,7 +56,7 @@ function drawQr(
 
   ctx.save();
   ctx.beginPath();
-  ctx.roundRect(x, y, size, size, 18);
+  drawRoundedRectPath(ctx, x, y, size, size, 18);
   ctx.fillStyle = '#FFFFFF';
   ctx.fill();
   ctx.strokeStyle = 'rgba(35, 40, 52, 0.1)';
@@ -83,12 +85,12 @@ async function waitFonts(singer: SingerProfile, songs: readonly SongItem[]) {
       .slice(0, 40)
       .map((s) => s.title + (s.artist ?? ''))
       .join('');
-  const jobs = [
-    document.fonts.load('600 58px "Noto Serif SC"', sample),
-    document.fonts.load('500 28px "Noto Sans SC"', sample),
-    document.fonts.load('500 22px "IBM Plex Mono"', '0123456789/'),
-  ].map((p) => p.catch(() => []));
-  await Promise.race([Promise.all(jobs), new Promise((resolve) => setTimeout(resolve, 1400))]);
+  const jobs = safeLoadFonts([
+    '600 58px "Noto Serif SC"',
+    '500 28px "Noto Sans SC"',
+    '500 22px "IBM Plex Mono"',
+  ], [sample, sample, '0123456789.-/']);
+  await Promise.race([jobs, new Promise((resolve) => setTimeout(resolve, 1400))]);
 }
 
 function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob> {
@@ -109,32 +111,32 @@ export async function renderMarathonPosters(
     loadAvatarBitmap(singer, signal),
     waitFonts(singer, songs),
   ]);
-  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-
-  const chunks: Array<{ start: number; list: SongItem[] }> = [];
-  for (let i = 0; i < songs.length; i += CHUNK_LIMIT) {
-    chunks.push({ start: i, list: songs.slice(i, i + CHUNK_LIMIT) });
-  }
-
-  const { theme } = singer;
-  const ink = '#1F2430';
-  const muted = '#4F5769';
-  const deepAccent = mixHex(theme.accent, '#141A29', 0.34);
-  const artistInk = mixHex(theme.artistTint, ink, 0.32);
-  const [washA, washB, washC] = theme.causticColors;
-
-  const px = 72;
-  const colGap = 52;
-  const innerW = POSTER_W - px * 2;
-  const colW = (innerW - colGap) / 2;
-  const rowH = 82;
-  const headerH = 264;
-  const footerH = 196;
-
-  const canvas = document.createElement('canvas');
-  const results: MarathonPosterChunk[] = [];
-
   try {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+
+    const chunks: Array<{ start: number; list: SongItem[] }> = [];
+    for (let i = 0; i < songs.length; i += CHUNK_LIMIT) {
+      chunks.push({ start: i, list: songs.slice(i, i + CHUNK_LIMIT) });
+    }
+
+    const { theme } = singer;
+    const ink = '#1F2430';
+    const muted = '#4F5769';
+    const deepAccent = mixHex(theme.accent, '#141A29', 0.34);
+    const artistInk = mixHex(theme.artistTint, ink, 0.32);
+    const [washA, washB, washC] = theme.causticColors;
+
+    const px = 72;
+    const colGap = 52;
+    const innerW = POSTER_W - px * 2;
+    const colW = (innerW - colGap) / 2;
+    const rowH = 82;
+    const headerH = 264;
+    const footerH = 196;
+
+    const canvas = document.createElement('canvas');
+    const results: MarathonPosterChunk[] = [];
+
     for (let pageIdx = 0; pageIdx < chunks.length; pageIdx++) {
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
       const chunk = chunks[pageIdx];
@@ -276,7 +278,7 @@ export async function renderMarathonPosters(
       const blob = await canvasToBlob(canvas);
       const suffix = chunks.length > 1 ? `_${String(pageIdx + 1).padStart(2, '0')}of${String(chunks.length).padStart(2, '0')}` : '';
       results.push({
-        filename: `${singer.name}_连唱预告${suffix}.png`,
+        filename: sanitizeFilename(`${singer.name}_连唱预告${suffix}.png`),
         blob,
         width: POSTER_W,
         height,
@@ -284,17 +286,16 @@ export async function renderMarathonPosters(
         endIndex: chunk.start + chunk.list.length,
       });
     }
+    return results;
   } finally {
     avatar?.close();
   }
-
-  return results;
 }
 
 export async function packMarathonPostersZip(chunks: readonly MarathonPosterChunk[]): Promise<Blob> {
   const zip = new MiniZip();
   for (const chunk of chunks) {
-    await zip.add(chunk.filename, chunk.blob);
+    await zip.add(sanitizeFilename(chunk.filename), chunk.blob);
   }
   return zip.finish();
 }

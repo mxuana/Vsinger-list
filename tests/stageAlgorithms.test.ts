@@ -49,6 +49,17 @@ test('marathon generator supports 30/50/100/custom counts with zero duplicates a
   assert.equal(new Set(capped.map((s) => s.id)).size, 12);
 });
 
+test('stagePool keeps all 417 ordinary Linsuyue songs and excludes captain-only Moxy tracks', () => {
+  const options = { styles: [], freeOnly: false, excludeSc: true, excludeHighTier: true };
+  const moon = SINGERS.find(s => s.id === 'linsuyue')!.songs;
+  assert.equal(moon.length, 444);
+  assert.equal(stagePool(moon, options).length, 417);
+  const moxy = SINGERS.find(s => s.id === 'moxy')!.songs;
+  const captain = moxy.filter(s => s.price?.type === 'captain' && !s.prices);
+  assert.ok(captain.length);
+  assert.deepEqual(stagePool(captain, options), []);
+});
+
 test('stagePool filters styles, free-only, SC and high-tier multi-badge songs strictly; pinned songs stay on top', () => {
   const customSongs: SongItem[] = [
     { id: 'free-pop', title: '免费流行', lang: 'zh', style: '流行' },
@@ -93,7 +104,7 @@ test('stagePool filters styles, free-only, SC and high-tier multi-badge songs st
   });
   assert.deepEqual(
     noScOrHigh.map((s) => s.id),
-    ['free-pop', 'flower-pop', 'free-gf']
+    ['free-pop', 'flower-pop', 'multi-captain', 'free-gf']
   );
 
   const onlyPopNoHigh = stagePool(customSongs, {
@@ -104,7 +115,7 @@ test('stagePool filters styles, free-only, SC and high-tier multi-badge songs st
   });
   assert.deepEqual(
     onlyPopNoHigh.map((s) => s.id),
-    ['free-pop', 'flower-pop', 'sc-pop']
+    ['free-pop', 'flower-pop', 'sc-pop', 'multi-captain']
   );
 
   // Pinned songs are deduplicated, kept in order at the top, and out-of-pool pins are skipped

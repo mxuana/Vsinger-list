@@ -1,5 +1,9 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
+
+const TEXT_EXTS = new Set(['.html', '.js', '.mjs', '.css', '.json', '.map', '.svg', '.txt']);
+const FORBIDDEN =
+  /studio|admin|login|editMode|selectMode|\/api\/password|\/api\/studio\/|\/api\/avatar-preview|\/api\/logout|__Host-vs_|X-CSRF-Token|X-Entry|daylight:studio-draft|\/api\/(me|session)|后台|登录|管理|工作台|保存并发布/i;
 
 function scan(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -8,9 +12,10 @@ function scan(dir) {
       scan(path);
       continue;
     }
-    const hit = (path + '\n' + readFileSync(path, 'utf8')).match(
-      /studio|admin|login|editMode|selectMode|\/api\/password|__Host-vs_|X-CSRF-Token|\/api\/(me|session)|后台|登录|管理|工作台|保存并发布/i
-    );
+    const nameHit = path.match(FORBIDDEN);
+    if (nameHit) throw new Error(path + ' contains ' + nameHit[0]);
+    if (!TEXT_EXTS.has(extname(entry.name).toLowerCase())) continue;
+    const hit = readFileSync(path, 'utf8').match(FORBIDDEN);
     if (hit) throw new Error(path + ' contains ' + hit[0]);
   }
 }

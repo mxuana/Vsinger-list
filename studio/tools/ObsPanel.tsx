@@ -196,7 +196,7 @@ export function ObsPanel({
         </div>
       )}
 
-      <div className="obsPreviewStage obsPreviewLarge">
+      <div className="obsPreviewStage obsPreviewLarge" tabIndex={0} role="region" aria-label="OBS 挂件预览，可横向滚动">
         <LiveObsWidget
           singer={singer}
           volume={volume}

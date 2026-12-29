@@ -8,6 +8,7 @@ import {
   MIX_MAX_SONGS,
   parseMixHash,
   truncateUnicode,
+  sanitizeMixNoteInput,
 } from '../shared/mixLink';
 import { buildSongMatchIndex } from '../shared/songMatch';
 import {
@@ -259,6 +260,38 @@ test('songMatch handles NetEase/QQ/numbered/slash/bookmark/mixed text accurately
     '今天晚上突然很想听点老歌但是又不知道具体该点哪几首随便打一段很长的句子测试一下会不会制造虚假的契合度百分比'
   );
   assert.equal(rLongProse.inputCount, 0);
+});
+
+test('mix note editing preserves whitespace until serialization and truncates by code point', () => {
+  assert.equal(sanitizeMixNoteInput(' 你好 \n 💛 \x00'), ' 你好 \n 💛 ');
+  assert.equal(sanitizeMixNoteInput('🎵'.repeat(61)), '🎵'.repeat(60));
+  const link = buildMixUrl('https://example.org', { singerId: 'koi', ids: ['a'], note: ' 你好 \n 💛 ' });
+  assert.equal(parseMixHash(new URL(link).hash)?.note, '你好 \n 💛');
+});
+
+test('real catalog short, numeric, comma, shared and quoted titles preserve boundaries', () => {
+  const index = buildSongMatchIndex(KOI_SONGS);
+  const titles = (text: string) => index.match(text).exact.map(h => h.song.title);
+  assert.deepEqual(titles('晴天 周杰伦\n笼 张碧晨'), ['晴天', '笼']);
+  assert.deepEqual(titles('9420 - 麦小兜'), ['9420']);
+  assert.deepEqual(titles('晴天，笼,明天，你好'), ['晴天', '笼', '明天，你好']);
+  assert.equal(index.match('晴天，笼,明天，你好').inputCount, 3);
+  for (const kind of ['单曲', '歌曲']) {
+    const result = index.match(`分享张靓颖的${kind}《追》`);
+    assert.deepEqual(result.exact.map(h => h.song.artist), ['张靓颖']);
+    assert.deepEqual(result.possible, []);
+  }
+  assert.equal(index.match('分享张靓颖的歌单《追》').exact.length, 0);
+  const extra = buildSongMatchIndex([...KOI_SONGS,
+    { ...KOI_SONGS[0], id: 'en', title: 'Hello, World' },
+    { ...KOI_SONGS[0], id: 'duet', title: '晴天 / 笼' },
+  ]);
+  const result = extra.match('《晴天 / 笼》,Hello, World');
+  assert.deepEqual(result.exact.map(h => h.song.id), ['duet', 'en']);
+  assert.deepEqual(result.possible, []);
+  assert.equal(result.inputCount, 2);
+  const prose = index.match('云裳羽衣曲 明天，你好');
+  assert.ok(prose.inputCount >= prose.exact.length);
 });
 
 test('songMatch real koi 1,004 songs × 5,000-char sample meets P95 < 10 ms performance budget', () => {

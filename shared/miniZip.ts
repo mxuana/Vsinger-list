@@ -1,3 +1,6 @@
+import { sanitizeFilename } from './canvasUtils';
+import { throwIfSignalAborted } from './abort';
+
 const crcTable = Uint32Array.from({ length: 256 }, (_, n) => {
   for (let bit = 0; bit < 8; bit++) n = (n >>> 1) ^ (n & 1 ? 0xedb88320 : 0);
   return n;
@@ -17,9 +20,11 @@ export class MiniZip {
   private offset = 0;
   private directorySize = 0;
 
-  async add(filename: string, data: Blob) {
+  async add(filename: string, data: Blob, signal?: AbortSignal) {
+    throwIfSignalAborted(signal);
+    filename = sanitizeFilename(filename);
     const name = new TextEncoder().encode(filename);
-    if (!name.length || name.length > 0xffff || /[\\/\0]/.test(filename) || /^\.{1,2}$/.test(filename)) {
+    if (name.length > 0xffff) {
       throw new Error('Invalid ZIP filename');
     }
     if (this.directory.length >= 0xffff ||
@@ -27,6 +32,7 @@ export class MiniZip {
       throw new RangeError('ZIP32 size limit exceeded');
     }
     const crc = crc32(new Uint8Array(await data.arrayBuffer()));
+    throwIfSignalAborted(signal);
     const local = new DataView(new ArrayBuffer(30));
     local.setUint32(0, 0x04034b50, true);
     local.setUint16(4, 20, true);

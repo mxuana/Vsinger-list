@@ -27,6 +27,7 @@ export function useWakeLock(): WakeLockController {
   const [active, setActive] = useState(false);
   const [message, setMessage] = useState('');
   const sentinelRef = useRef<WakeLockSentinelLike | null>(null);
+  const requesting = useRef(false);
   const desiredRef = useRef(false);
 
   const acquire = useCallback(async () => {
@@ -36,6 +37,8 @@ export function useWakeLock(): WakeLockController {
       setMessage('当前浏览器不支持防熄屏，建议手动调长系统息屏时间');
       return false;
     }
+    if (requesting.current) return false;
+    requesting.current = true;
     try {
       if (sentinelRef.current && !sentinelRef.current.released) {
         setActive(true);
@@ -43,21 +46,28 @@ export function useWakeLock(): WakeLockController {
       }
       const nav = navigator as unknown as WakeLockNav;
       const sentinel = await nav.wakeLock!.request('screen');
+      if (!desiredRef.current) {
+        await sentinel.release();
+        return false;
+      }
       sentinelRef.current = sentinel;
       setActive(true);
       setMessage('');
       const onRelease = () => {
         if (sentinelRef.current === sentinel) {
           sentinelRef.current = null;
+          setActive(false);
         }
-        setActive(false);
       };
       sentinel.addEventListener('release', onRelease, { once: true });
       return true;
     } catch {
+      if (!desiredRef.current) return false;
       setActive(false);
       setMessage('未能启用防熄屏（可能处于省电模式或后台），提词功能不受影响');
       return false;
+    } finally {
+      requesting.current = false;
     }
   }, [supported]);
 

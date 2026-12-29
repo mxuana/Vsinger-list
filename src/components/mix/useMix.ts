@@ -1,5 +1,10 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
-import { MIX_MAX_NOTE_CHARS, MIX_MAX_SONGS, truncateUnicode } from '../../../shared/mixLink';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  MIX_MAX_NOTE_CHARS,
+  MIX_MAX_SONGS,
+  sanitizeMixNoteInput,
+  truncateUnicode,
+} from '../../../shared/mixLink';
 import type { SongItem } from '../../types';
 
 export interface MixEntry {
@@ -33,7 +38,7 @@ export function normalizeMixState(raw: unknown): MixState {
       if (entries.length >= MIX_MAX_SONGS) break;
     }
   }
-  const note = typeof obj.note === 'string' ? truncateUnicode(obj.note, MIX_MAX_NOTE_CHARS) : '';
+  const note = typeof obj.note === 'string' ? sanitizeMixNoteInput(obj.note) : '';
   return { entries, note };
 }
 
@@ -62,22 +67,31 @@ export function writeMixState(singerId: string, state: MixState): boolean {
   }
 }
 
+export function pruneMixEntries(prev: MixState, validIds: ReadonlySet<string>): MixState {
+  if (prev.entries.length === 0) return prev;
+  const kept = prev.entries.filter((e) => validIds.has(e.id));
+  if (kept.length === prev.entries.length) return prev;
+  return { ...prev, entries: kept };
+}
+
 export function toggleMixEntry(
   prev: MixState,
-  songId: string
+  songId: string,
+  validIds?: ReadonlySet<string>
 ): { next: MixState; action: 'added' | 'removed' | 'full' } {
-  const exists = prev.entries.some((e) => e.id === songId);
+  const base = validIds ? pruneMixEntries(prev, validIds) : prev;
+  const exists = base.entries.some((e) => e.id === songId);
   if (exists) {
     return {
-      next: { ...prev, entries: prev.entries.filter((e) => e.id !== songId) },
+      next: { ...base, entries: base.entries.filter((e) => e.id !== songId) },
       action: 'removed',
     };
   }
-  if (prev.entries.length >= MIX_MAX_SONGS) {
-    return { next: prev, action: 'full' };
+  if (base.entries.length >= MIX_MAX_SONGS) {
+    return { next: base, action: 'full' };
   }
   return {
-    next: { ...prev, entries: [...prev.entries, { id: songId, requested: false }] },
+    next: { ...base, entries: [...base.entries, { id: songId, requested: false }] },
     action: 'added',
   };
 }
@@ -85,16 +99,20 @@ export function toggleMixEntry(
 export function addManyMixEntries(
   prev: MixState,
   songIds: readonly string[],
-  adoptNote?: string
-): { next: MixState; added: number; skippedExisting: number; overflow: number } {
-  const seen = new Set(prev.entries.map((e) => e.id));
-  const nextEntries = [...prev.entries];
+  adoptNote?: string,
+  validIds?: ReadonlySet<string>
+): { next: MixState; added: number; skippedExisting: number; overflow: number; addedIds: string[] } {
+  const base = validIds ? pruneMixEntries(prev, validIds) : prev;
+  const seen = new Set(base.entries.map((e) => e.id));
+  const nextEntries = [...base.entries];
+  const addedIds: string[] = [];
   let added = 0;
   let skippedExisting = 0;
   let overflow = 0;
 
   for (const id of songIds) {
     if (!VALID_ID_RE.test(id)) continue;
+    if (validIds && !validIds.has(id)) continue;
     if (seen.has(id)) {
       skippedExisting++;
       continue;
@@ -105,27 +123,38 @@ export function addManyMixEntries(
     }
     seen.add(id);
     nextEntries.push({ id, requested: false });
+    addedIds.push(id);
     added++;
   }
 
   const nextNote =
-    !prev.note && adoptNote?.trim()
+    !base.note && adoptNote?.trim()
       ? truncateUnicode(adoptNote, MIX_MAX_NOTE_CHARS)
-      : prev.note;
+      : base.note;
 
   return {
     next: { entries: nextEntries, note: nextNote },
     added,
     skippedExisting,
     overflow,
+    addedIds,
   };
 }
 
-export function moveMixEntry(prev: MixState, index: number, delta: -1 | 1): MixState {
-  const target = index + delta;
-  if (index < 0 || target < 0 || index >= prev.entries.length || target >= prev.entries.length) {
-    return prev;
+export function moveMixEntry(
+  prev: MixState,
+  index: number,
+  delta: -1 | 1,
+  validIds?: ReadonlySet<string>
+): MixState {
+  if (index < 0 || index >= prev.entries.length) return prev;
+  let target = index + delta;
+  if (validIds) {
+    while (target >= 0 && target < prev.entries.length && !validIds.has(prev.entries[target].id)) {
+      target += delta;
+    }
   }
+  if (target < 0 || target >= prev.entries.length) return prev;
   const nextEntries = [...prev.entries];
   const tmp = nextEntries[index];
   nextEntries[index] = nextEntries[target];
@@ -140,7 +169,7 @@ export function toggleMixRequested(prev: MixState, songId: string): MixState {
   };
 }
 
-export function useMix(singerId: string, songs: readonly SongItem[]) {
+export function useMix(singerId: string, songs: readonly SongItem[], authoritative = true) {
   const [loadedId, setLoadedId] = useState(singerId);
   const [state, setState] = useState<MixState>(() => readMixState(singerId));
   const stateRef = useRef<MixState>(state);
@@ -160,6 +189,24 @@ export function useMix(singerId: string, songs: readonly SongItem[]) {
     return map;
   }, [songs]);
 
+  const validIds = useMemo(() => new Set(songById.keys()), [songById]);
+  const validIdsRef = useRef<ReadonlySet<string>>(validIds);
+  validIdsRef.current = validIds;
+  const authoritativeRef = useRef(authoritative);
+  authoritativeRef.current = authoritative;
+
+  // Prune removed ghost song IDs once authoritative catalog songs are loaded so they never jam the 12-song cap.
+  useEffect(() => {
+    if (!singerId || !authoritative || songs.length === 0) return;
+    const prev = stateRef.current;
+    const pruned = pruneMixEntries(prev, validIds);
+    if (pruned !== prev) {
+      stateRef.current = pruned;
+      setState(pruned);
+      writeMixState(singerId, pruned);
+    }
+  }, [singerId, authoritative, songs.length, validIds]);
+
   const commit = useCallback(
     (updater: (prev: MixState) => MixState) => {
       const prev = stateRef.current;
@@ -176,7 +223,9 @@ export function useMix(singerId: string, songs: readonly SongItem[]) {
   const toggle = useCallback(
     (songId: string): 'added' | 'removed' | 'full' => {
       const prev = stateRef.current;
-      const res = toggleMixEntry(prev, songId);
+      const activeIds =
+        authoritativeRef.current && validIdsRef.current.size > 0 ? validIdsRef.current : undefined;
+      const res = toggleMixEntry(prev, songId, activeIds);
       if (res.next !== prev) {
         stateRef.current = res.next;
         setState(res.next);
@@ -190,7 +239,9 @@ export function useMix(singerId: string, songs: readonly SongItem[]) {
   const addMany = useCallback(
     (songIds: readonly string[], adoptNote?: string) => {
       const prev = stateRef.current;
-      const res = addManyMixEntries(prev, songIds, adoptNote);
+      const activeIds =
+        authoritativeRef.current && validIdsRef.current.size > 0 ? validIdsRef.current : undefined;
+      const res = addManyMixEntries(prev, songIds, adoptNote, activeIds);
       if (res.next !== prev) {
         stateRef.current = res.next;
         setState(res.next);
@@ -200,6 +251,7 @@ export function useMix(singerId: string, songs: readonly SongItem[]) {
         added: res.added,
         skippedExisting: res.skippedExisting,
         overflow: res.overflow,
+        addedIds: res.addedIds,
       };
     },
     [singerId]
@@ -214,7 +266,9 @@ export function useMix(singerId: string, songs: readonly SongItem[]) {
 
   const move = useCallback(
     (index: number, delta: -1 | 1) => {
-      commit((prev) => moveMixEntry(prev, index, delta));
+      commit((prev) =>
+        moveMixEntry(prev, index, delta, validIdsRef.current.size > 0 ? validIdsRef.current : undefined)
+      );
     },
     [commit]
   );
@@ -228,7 +282,7 @@ export function useMix(singerId: string, songs: readonly SongItem[]) {
 
   const setNote = useCallback(
     (note: string) => {
-      const cleaned = truncateUnicode(note, MIX_MAX_NOTE_CHARS);
+      const cleaned = sanitizeMixNoteInput(note);
       commit((prev) => (prev.note === cleaned ? prev : { ...prev, note: cleaned }));
     },
     [commit]
@@ -247,7 +301,7 @@ export function useMix(singerId: string, songs: readonly SongItem[]) {
     return list;
   }, [state.entries, songById]);
 
-  const idSet = useMemo(() => new Set(state.entries.map((e) => e.id)), [state.entries]);
+  const idSet = useMemo(() => new Set(resolvedEntries.map((r) => r.entry.id)), [resolvedEntries]);
   const requestedCount = useMemo(
     () => resolvedEntries.filter((r) => r.entry.requested).length,
     [resolvedEntries]

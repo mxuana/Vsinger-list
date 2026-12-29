@@ -1,3 +1,5 @@
+import { throwIfSignalAborted, safeLoadFonts, createTimeoutSignal } from './abort';
+import { drawRoundedRectPath, avatarProxyUrl } from './canvasUtils';
 import qrcode from 'qrcode-generator';
 import type { SingerProfile, SingerTheme } from '../src/types';
 
@@ -84,7 +86,7 @@ async function loadAvatar(profile: Profile, signal: AbortSignal, request?: Avata
       res = await fetch(src, { signal, mode: 'same-origin' });
     } else if (/^https:\/\//i.test(src)) {
       res = await (request ? request(src, signal)
-        : fetch('/api/avatar/' + encodeURIComponent(profile.id), { signal, cache: 'no-cache' }));
+        : fetch(avatarProxyUrl(profile.id, src), { signal, cache: 'no-cache' }));
     } else return;
     if (res.ok) return await createImageBitmap(await res.blob());
   } catch {
@@ -160,7 +162,7 @@ function dotMask(url: string) {
     if (down) layer.fillRect(x - r, y, 2 * r, unit);
     if (right && down && dark(i + 1, j + 1)) layer.fillRect(x, y, unit, unit);
     layer.beginPath();
-    layer.roundRect(x - r, y - r, 2 * r, 2 * r, .38 * unit);
+    drawRoundedRectPath(layer, x - r, y - r, 2 * r, 2 * r, .38 * unit);
     layer.fill();
   }
   const soft = surface(size);
@@ -176,12 +178,12 @@ function eye(c: Ctx, x: number, y: number, unit: number, ink: string, accent: st
   for (const inset of [0, 1]) {
     c.beginPath();
     const edge = 3.5 - inset;
-    c.roundRect(-edge, -edge, 2 * edge, 2 * edge, inset ? .42 : .23);
+    drawRoundedRectPath(c, -edge, -edge, 2 * edge, 2 * edge, inset ? .42 : .23);
     c.fillStyle = inset ? '#fffeff' : ink;
     c.fill();
   }
   c.beginPath();
-  c.roundRect(-1.5, -1.5, 3, 3, 1.15);
+  drawRoundedRectPath(c, -1.5, -1.5, 3, 3, 1.15);
   c.fillStyle = ink;
   c.fill();
   for (const r of [1.13, 1.27, 1.40]) circle(c, 0, 0, r, tint(ink, '#ffffff', .22), .6 / unit);
@@ -229,7 +231,7 @@ function artwork(p: Palette, url: string, face: HTMLCanvasElement, field?: Ctx) 
   c.putImageData(mask, 0, 0);
   eyes.forEach(([x, y], i) => eye(c, margin + x * unit, margin + y * unit, unit, inks[[0, 1, 3][i]], accent));
   c.beginPath();
-  c.roundRect(23, 23, 1154, 1154, 83);
+  drawRoundedRectPath(c, 23, 23, 1154, 1154, 83);
   c.strokeStyle = accent + '64';
   c.lineWidth = 2;
   c.stroke();
@@ -247,7 +249,7 @@ function artwork(p: Palette, url: string, face: HTMLCanvasElement, field?: Ctx) 
   badge(c, face, 600, 600, radius - 13);
   c.globalCompositeOperation = 'destination-in';
   c.beginPath();
-  c.roundRect(0, 0, size, size, 103);
+  drawRoundedRectPath(c, 0, 0, size, size, 103);
   c.fill();
   return c.canvas;
 }
@@ -443,16 +445,23 @@ export async function createQrArt(profile: Profile, options: {
   // The QR byte encoder expects ASCII. Preserve bare origins without an extra slash.
   const payload = /[^\x20-\x7e]/.test(url) ? new URL(url).href : url;
   const volume = options.volume ?? 1;
-  const signal = AbortSignal.timeout(8500);
-  const photo = await loadAvatar(profile, options.signal ? AbortSignal.any([options.signal, signal]) : signal, options.requestAvatar);
+  throwIfSignalAborted(options.signal);
+  const { signal, cleanup } = createTimeoutSignal(8500, options.signal);
+  let photo: ImageBitmap | undefined;
   try {
-    options.signal?.throwIfAborted();
+    const fonts = safeLoadFonts(['600 48px "Noto Serif SC"', '500 28px "Noto Sans SC"'],
+      [profile.name, '扫码直达专属歌单']);
+    const ready = Promise.race([fonts, new Promise(resolve => setTimeout(resolve, 1400))]);
+    photo = await loadAvatar(profile, signal, options.requestAvatar);
+    await ready;
+    throwIfSignalAborted(options.signal);
     const p = palette(profile.theme);
     const face = portrait(profile, p, photo);
     const art = artwork(p, payload, face, photo && crop(photo, profile.avatar, true, p.washes[0]));
     let print: HTMLCanvasElement | undefined;
     return { art, card: () => print ??= card(profile, p, url, face, art, volume) };
   } finally {
+    cleanup();
     photo?.close();
   }
 }

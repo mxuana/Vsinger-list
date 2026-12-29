@@ -1,6 +1,7 @@
 /* ================= TOOLBOX & LIVE STAGE WORKBENCH ================= */
 .toolboxRoot {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 
@@ -19,6 +20,7 @@
 
 .toolWorkspace {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
 }
 
@@ -123,6 +125,7 @@
 }
 
 .tileTop {
+  flex-wrap: wrap;
   width: 100%;
   display: flex;
   align-items: center;
@@ -919,16 +922,61 @@
     gap: 8px;
   }
   .bingoCellMain {
+    min-width: 0;
     min-height: 104px;
-    padding: 10px;
+    padding: 8px;
   }
   .bingoCellTitle {
     font-size: 14px;
   }
-  .promptSecondaryGrid {
-    grid-template-columns: 1fr;
+  .toolboxRoot .sheet { padding: 12px; }
+  .bingoCellTitle,
+  .bingoCellArtist {
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
   }
+  .bingoCellFoot .btn.sm { padding-inline: 5px; }
   .promptKbd {
     display: none;
   }
+}
+
+@media (max-width: 640px) and (orientation: portrait) {
+  body:has(.promptDeck) { overflow: hidden; }
+  .shell:has(.promptDeck) :is(.stageHead, .stickyNav, .toolboxSubNav) { display: none; }
+  .promptDeck {
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    background: var(--paper, white);
+    border: 0;
+    border-radius: 0;
+    padding: max(10px, env(safe-area-inset-top)) 12px max(10px, env(safe-area-inset-bottom));
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    overflow: auto;
+  }
+  .promptDeck > * { flex: none; min-width: 0; }
+  .promptDeck .promptStageCard {
+    flex: 1 0 140px;
+    padding: 12px 8px;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    align-content: safe center;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .promptDeck .promptSongTitle { margin: 0; font-size: clamp(26px, 8vw, 36px); }
+  .promptDeck .promptNextRow { margin-top: 2px; padding-top: 6px; }
+  .promptDeck :is(.toolInfoBanner, .toolErrorBanner) { font-size: 12px; padding: 6px 8px; }
+  .promptDeck :is(.promptSecondaryGrid, .promptControls, .promptTopBar, .promptStatusCluster, .promptFooterRow) {
+    gap: 5px;
+  }
+  .promptDeck .btn.sm,
+  .promptDeck .btn.promptTouchBtn { padding-inline: 4px; gap: 3px; font-size: 12px; min-height: 42px; }
+  .promptDeck .promptChip { padding: 4px 6px; font-size: 11px; }
+  .promptDeck .btn.promptPrimaryBtn { min-height: 54px; }
 }

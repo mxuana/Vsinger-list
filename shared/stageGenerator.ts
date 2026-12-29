@@ -25,7 +25,7 @@ export function stagePool(
     const prices = getSongPrices(song);
     if (options.freeOnly && prices.length > 0) continue;
     if (options.excludeSc && prices.some((tag) => tag.type === 'sc')) continue;
-    if (options.excludeHighTier && prices.some((tag) => HIGH_TIER_TYPES.has(tag.type))) continue;
+    if (options.excludeHighTier && prices.length > 0 && prices.every((tag) => HIGH_TIER_TYPES.has(tag.type))) continue;
     result.push(song);
   }
   return result;

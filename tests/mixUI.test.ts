@@ -73,9 +73,9 @@ test('mix share link cleans URL while keeping banner/highlights, preserves local
 
   try {
     await runViewer(w);
-    // URL is cleaned to origin root, while MixBanner and song highlights survive
-    await until(() => w.location.href === 'https://moxy.vsinglist.top/', 'mix URL cleaned');
+    // MixBanner and song highlights survive refresh (hash retained until dismissed)
     await until(() => d.querySelector('[aria-label="朋友分享的私藏磁带"]'), 'mix banner visible');
+    assert.ok(w.location.hash.startsWith('#mix='), 'mix hash retained before dismiss');
     assert.ok(d.body.textContent?.includes('晚风里的私藏安利✨'));
     assert.ok(d.body.textContent?.includes('另有 1 首已不在当前歌单'));
     assert.equal(d.querySelector('[data-song-id="m1"]')?.getAttribute('data-highlighted'), 'true');
@@ -101,6 +101,13 @@ test('mix share link cleans URL while keeping banner/highlights, preserves local
     const importBtn = Array.from(d.querySelectorAll('button')).find((b) => b.textContent?.includes('导入我的待点夹'))!;
     importBtn.click();
     await until(() => d.querySelector('[aria-label="打开待点夹，已选 4 首"]'), 'imported friend mix');
+
+    // Dismissing banner cleans the #mix= URL cleanly
+    d.querySelector<HTMLButtonElement>('button[aria-label="关闭推荐条"]')!.click();
+    await until(
+      () => w.location.href === 'https://moxy.vsinglist.top/' && !d.querySelector('[aria-label="朋友分享的私藏磁带"]'),
+      'mix URL cleaned on dismiss'
+    );
 
     // Normal search, pinyin, and filter continue working cleanly
     const searchInput = d.querySelector('input')!;
@@ -139,8 +146,8 @@ test('trio QR deep link renders original 3 songs even across stale slot boundary
 
   try {
     await runViewer(w);
-    await until(() => w.location.href === 'https://moxy.vsinglist.top/', 'trio URL cleaned');
     await until(() => d.querySelector('[aria-label="今夜三选一推荐"]'), 'trio banner visible');
+    assert.ok(w.location.search.includes('trio='), 'trio query retained before dismiss');
     const banner = d.querySelector('[aria-label="今夜三选一推荐"]')!;
     assert.ok(banner.textContent?.includes('上一轮推荐'), 'stale slot labeled 上一轮推荐');
     assert.ok(banner.textContent?.includes('天后'));
@@ -152,6 +159,13 @@ test('trio QR deep link renders original 3 songs even across stale slot boundary
     const copyDayu = Array.from(banner.querySelectorAll('button')).find((b) => b.textContent?.includes('大鱼'))!;
     copyDayu.click();
     await until(() => copied[0] === '点歌 大鱼-周深', 'trio single song copy');
+
+    // Dismissing banner cleans ?trio= query
+    d.querySelector<HTMLButtonElement>('button[aria-label="关闭推荐条"]')!.click();
+    await until(
+      () => w.location.href === 'https://moxy.vsinglist.top/' && !d.querySelector('[aria-label="今夜三选一推荐"]'),
+      'trio URL cleaned on dismiss'
+    );
   } finally {
     w.close();
   }
@@ -187,5 +201,58 @@ test('degrades gracefully when localStorage throws, and preserves exact [data-so
     assert.equal(koiDom.d.querySelector('[aria-label="朋友分享的私藏磁带"]'), null, 'cross-singer mix discarded');
   } finally {
     koiDom.w.close();
+  }
+});
+
+test('useMix prunes removed ghost IDs once authoritative catalog loads, and MatchDialog resets pasted input on close', async () => {
+  const customProfile = {
+    ...SINGERS[0],
+    songs: [
+      { id: 'live-1', title: '天后', artist: '陈势安', lang: 'zh' as const, style: '流行' },
+      { id: 'live-2', title: '牵丝戏', artist: '银临', lang: 'zh' as const, style: '古风' },
+    ],
+  };
+
+  const { w, d } = setupDom('https://moxy.vsinglist.top/');
+  // Pre-seed 12 ghost IDs that were deleted from the singer's songbook
+  w.localStorage.setItem(
+    'daylight:mix:v1:moxy',
+    JSON.stringify({
+      entries: Array.from({ length: 12 }, (_, i) => ({ id: `ghost-${i}`, requested: false })),
+      note: '',
+    })
+  );
+  w.fetch = async (path: string) => {
+    if (path === '/api/catalog') return Response.json({ version: 'moxy.12', volume: 1, singers: [customProfile] });
+    return Response.json({ version: 'moxy.12', volume: 1 });
+  };
+
+  try {
+    await runViewer(w);
+    await until(() => d.querySelectorAll('[data-song-id]').length === 2, 'catalog loaded');
+    // Ghost IDs are auto-pruned so adding a real song succeeds instead of hitting 12/12 full error
+    await until(() => {
+      const saved = JSON.parse(w.localStorage.getItem('daylight:mix:v1:moxy') || '{"entries":[]}');
+      return saved.entries.length === 0;
+    }, 'ghost mix entries pruned');
+    const addBtn = d.querySelector<HTMLButtonElement>('button[aria-label="加入待点夹 天后"]')!;
+    addBtn.click();
+    await until(() => d.querySelector('[aria-label="打开待点夹，已选 1 首"]'), 'can add real song after ghost prune');
+
+    // Open MatchDialog, type text, close it, reopen -> textarea must be empty
+    const matchBtn = Array.from(d.querySelectorAll('button')).find((b) => b.textContent?.includes('歌单碰一碰'))!;
+    matchBtn.click();
+    await until(() => d.querySelector('dialog textarea'), 'match dialog opened');
+    const ta = d.querySelector<HTMLTextAreaElement>('dialog textarea')!;
+    Object.getOwnPropertyDescriptor(w.HTMLTextAreaElement.prototype, 'value')!.set!.call(ta, '天后 - 陈势安');
+    ta.dispatchEvent(new w.Event('input', { bubbles: true }));
+    await until(() => ta.value === '天后 - 陈势安', 'textarea filled');
+    d.querySelector<HTMLButtonElement>('button[aria-label="关闭歌单碰一碰"]')!.click();
+    await until(() => !d.querySelector('dialog[open] textarea'), 'match dialog closed');
+    matchBtn.click();
+    await until(() => d.querySelector('dialog[open] textarea'), 'match dialog reopened');
+    assert.equal(d.querySelector<HTMLTextAreaElement>('dialog[open] textarea')!.value, '', 'MatchDialog input cleared on close');
+  } finally {
+    w.close();
   }
 });

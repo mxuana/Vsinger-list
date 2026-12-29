@@ -1,6 +1,8 @@
+import { throwIfSignalAborted, safeLoadFonts } from './abort';
+import { drawRoundedRectPath } from './canvasUtils';
 import qrcode from 'qrcode-generator';
 import type { SingerProfile, SongItem } from '../src/types';
-import { drawAvatar, fitText, loadAvatarBitmap, mixHex } from './tonightCard';
+import { drawCardAvatar, fitText, mixHex } from './tonightCard';
 import { buildMixQrUrl } from './mixLink';
 
 const FONT_SERIF = '"Noto Serif SC", "Songti SC", Georgia, serif';
@@ -60,15 +62,14 @@ function rgba(hex: string, alpha: number): string {
 }
 
 async function waitForFonts(sampleText: string) {
-  if (typeof document === 'undefined' || !document.fonts?.load) return;
-  const jobs = [
-    document.fonts.load(`600 58px "Noto Serif SC"`, sampleText || '私藏磁带声场契合'),
-    document.fonts.load(`500 32px "Noto Sans SC"`, sampleText || '歌单曲目'),
-    document.fonts.load(`400 28px "LXGW WenKai TC"`, sampleText || '手写寄语'),
-    document.fonts.load(`500 24px "IBM Plex Mono"`, '0123456789%/.VOLSIDEA'),
-    document.fonts.load(`italic 500 26px "Bodoni Moda"`, 'DAYLIGHT VOL.0123456789%'),
-  ].map((p) => p.catch(() => []));
-  await Promise.race([Promise.all(jobs), new Promise((resolve) => setTimeout(resolve, 1400))]);
+  const fonts = safeLoadFonts([
+    `600 58px "Noto Serif SC"`,
+    `500 32px "Noto Sans SC"`,
+    `400 28px "LXGW WenKai TC"`,
+    `500 24px "IBM Plex Mono"`,
+    `italic 500 26px "Bodoni Moda"`,
+  ], [sampleText || '私藏磁带声场契合', sampleText || '歌单曲目', sampleText || '手写寄语', '0123456789%/.VOLSIDEA', 'DAYLIGHT VOL.0123456789%']);
+  await Promise.race([fonts, new Promise((resolve) => setTimeout(resolve, 1400))]);
 }
 
 function drawWatercolorBackdrop(
@@ -107,14 +108,14 @@ function drawHighContrastQr(
   const count = qr.getModuleCount();
   const quiet = 4;
   const totalModules = count + quiet * 2;
-  const unit = Math.max(2, Math.floor(boxSize / totalModules));
+  const unit = Math.max(1, Math.floor(boxSize / totalModules));
   const qrPixels = totalModules * unit;
   const offset = Math.floor((boxSize - qrPixels) / 2);
 
   // Clean pure-white card substrate with subtle offset shadow
   ctx.save();
   ctx.beginPath();
-  ctx.roundRect(x, y, boxSize, boxSize, 20);
+  drawRoundedRectPath(ctx, x, y, boxSize, boxSize, 20);
   ctx.fillStyle = '#FFFFFF';
   ctx.shadowColor = 'rgba(28, 34, 48, 0.09)';
   ctx.shadowBlur = 18;
@@ -124,7 +125,7 @@ function drawHighContrastQr(
 
   ctx.save();
   ctx.beginPath();
-  ctx.roundRect(x + 0.5, y + 0.5, boxSize - 1, boxSize - 1, 19.5);
+  drawRoundedRectPath(ctx, x + 0.5, y + 0.5, boxSize - 1, boxSize - 1, 19.5);
   ctx.strokeStyle = 'rgba(35, 40, 52, 0.1)';
   ctx.lineWidth = 1;
   ctx.stroke();
@@ -163,7 +164,7 @@ function wrapLines(
     if (ctx.measureText(candidate).width > maxWidth && current) {
       lines.push(current);
       if (lines.length >= maxLines) {
-        lines[maxLines - 1] = lines[maxLines - 1].slice(0, -1) + '…';
+        lines[maxLines - 1] = Array.from(lines[maxLines - 1]).slice(0, -1).join('') + '…';
         current = '';
         break;
       }
@@ -194,7 +195,7 @@ function drawCassetteShell(
   ctx.save();
   // Outer cassette shell with refined depth shadow
   ctx.beginPath();
-  ctx.roundRect(x, y, w, h, 30);
+  drawRoundedRectPath(ctx, x, y, w, h, 30);
   ctx.fillStyle = softPaper;
   ctx.shadowColor = 'rgba(26, 32, 46, 0.1)';
   ctx.shadowBlur = 28;
@@ -204,7 +205,7 @@ function drawCassetteShell(
 
   ctx.save();
   ctx.beginPath();
-  ctx.roundRect(x + 1, y + 1, w - 2, h - 2, 29);
+  drawRoundedRectPath(ctx, x + 1, y + 1, w - 2, h - 2, 29);
   ctx.strokeStyle = rgba(accent, 0.24);
   ctx.lineWidth = 2;
   ctx.stroke();
@@ -236,7 +237,7 @@ function drawCassetteShell(
   const lw = w - 92;
   const lh = h - 98;
   ctx.beginPath();
-  ctx.roundRect(lx, ly, lw, lh, 18);
+  drawRoundedRectPath(ctx, lx, ly, lw, lh, 18);
   ctx.fillStyle = '#FFFFFF';
   ctx.fill();
   ctx.strokeStyle = rgba(ink, 0.08);
@@ -246,7 +247,7 @@ function drawCassetteShell(
   // Top color ribbon inside label
   ctx.save();
   ctx.beginPath();
-  ctx.roundRect(lx, ly, lw, lh, 18);
+  drawRoundedRectPath(ctx, lx, ly, lw, lh, 18);
   ctx.clip();
   ctx.fillStyle = rgba(accent, 0.14);
   ctx.fillRect(lx, ly, lw, 68);
@@ -273,7 +274,7 @@ function drawCassetteShell(
   const winY = ly + 92;
 
   ctx.beginPath();
-  ctx.roundRect(winX, winY, winW, winH, 57);
+  drawRoundedRectPath(ctx, winX, winY, winW, winH, 57);
   ctx.fillStyle = mixHex(accent, '#1B202E', 0.72);
   ctx.fill();
 
@@ -283,14 +284,14 @@ function drawCassetteShell(
   const slitX = winX + (winW - slitW) / 2;
   const slitY = winY + (winH - slitH) / 2;
   ctx.beginPath();
-  ctx.roundRect(slitX, slitY, slitW, slitH, 10);
+  drawRoundedRectPath(ctx, slitX, slitY, slitW, slitH, 10);
   ctx.fillStyle = rgba('#FFFFFF', 0.16);
   ctx.fill();
 
   // Tape supply roll arcs visible inside slit
   ctx.save();
   ctx.beginPath();
-  ctx.roundRect(slitX, slitY, slitW, slitH, 10);
+  drawRoundedRectPath(ctx, slitX, slitY, slitW, slitH, 10);
   ctx.clip();
   ctx.fillStyle = rgba('#0F131C', 0.55);
   ctx.beginPath();
@@ -434,11 +435,7 @@ export async function renderMixtapeCard(options: MixtapeCardOptions): Promise<Mi
   });
 
   const sample = `${singer.name}${note}${songs.map((s) => s.title + (s.artist ?? '')).join('')}`;
-  const [avatarBitmap] = await Promise.all([
-    loadAvatarBitmap(singer, signal),
-    waitForFonts(sample),
-  ]);
-  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  throwIfSignalAborted(signal);
 
   const canvas = document.createElement('canvas');
   canvas.width = W;
@@ -454,14 +451,14 @@ export async function renderMixtapeCard(options: MixtapeCardOptions): Promise<Mi
 
   ctx.save();
   ctx.beginPath();
-  ctx.roundRect(0, 0, W, H, 42);
+  drawRoundedRectPath(ctx, 0, 0, W, H, 42);
   ctx.clip();
 
   drawWatercolorBackdrop(ctx, W, H, singer);
 
   // ===== HEADER: Avatar + Display Title + Edition =====
   const headerY = 74;
-  drawAvatar(ctx, singer, avatarBitmap, PX, headerY, 108);
+  await drawCardAvatar(ctx, singer, PX, headerY, 108, signal, waitForFonts(sample));
 
   const textX = PX + 138;
   ctx.textAlign = 'left';
@@ -611,7 +608,7 @@ export async function renderMixtapeCard(options: MixtapeCardOptions): Promise<Mi
     const noteH = noteAreaH - 16;
     ctx.save();
     ctx.beginPath();
-    ctx.roundRect(PX, noteY, contentW, noteH, 22);
+    drawRoundedRectPath(ctx, PX, noteY, contentW, noteH, 22);
     ctx.fillStyle = 'rgba(255, 255, 255, 0.74)';
     ctx.fill();
     ctx.strokeStyle = rgba(singer.theme.accent, 0.2);
@@ -676,7 +673,7 @@ export async function renderMixtapeCard(options: MixtapeCardOptions): Promise<Mi
 
   // Crisp outer hairline
   ctx.beginPath();
-  ctx.roundRect(1, 1, W - 2, H - 2, 41);
+  drawRoundedRectPath(ctx, 1, 1, W - 2, H - 2, 41);
   ctx.strokeStyle = rgba(singer.theme.accent, 0.18);
   ctx.lineWidth = 2;
   ctx.stroke();
@@ -700,11 +697,7 @@ export async function renderMatchCard(options: MatchCardOptions): Promise<MatchC
   const pct = reliableRatio ? Math.min(100, Math.round((exactSongs.length / inputCount) * 100)) : null;
 
   const sample = `${singer.name}声场契合度共同收录${topFive.map((s) => s.title + (s.artist ?? '')).join('')}`;
-  const [avatarBitmap] = await Promise.all([
-    loadAvatarBitmap(singer, signal),
-    waitForFonts(sample),
-  ]);
-  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  throwIfSignalAborted(signal);
 
   const canvas = document.createElement('canvas');
   canvas.width = W;
@@ -719,7 +712,7 @@ export async function renderMatchCard(options: MatchCardOptions): Promise<MatchC
 
   ctx.save();
   ctx.beginPath();
-  ctx.roundRect(0, 0, W, H, 38);
+  drawRoundedRectPath(ctx, 0, 0, W, H, 38);
   ctx.clip();
 
   drawWatercolorBackdrop(ctx, W, H, singer);
@@ -738,7 +731,7 @@ export async function renderMatchCard(options: MatchCardOptions): Promise<MatchC
   ctx.restore();
 
   // ===== HEADER =====
-  drawAvatar(ctx, singer, avatarBitmap, PX, 64, 88);
+  await drawCardAvatar(ctx, singer, PX, 64, 88, signal, waitForFonts(sample));
   const titleX = PX + 114;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
@@ -762,7 +755,7 @@ export async function renderMatchCard(options: MatchCardOptions): Promise<MatchC
   // ===== CENTERPIECE METRIC MEDALLION =====
   ctx.save();
   ctx.beginPath();
-  ctx.roundRect(PX, 214, W - PX * 2, 332, 30);
+  drawRoundedRectPath(ctx, PX, 214, W - PX * 2, 332, 30);
   ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
   ctx.shadowColor = 'rgba(26, 32, 46, 0.08)';
   ctx.shadowBlur = 24;
@@ -771,7 +764,7 @@ export async function renderMatchCard(options: MatchCardOptions): Promise<MatchC
   ctx.restore();
 
   ctx.beginPath();
-  ctx.roundRect(PX + 0.5, 214.5, W - PX * 2 - 1, 331, 29.5);
+  drawRoundedRectPath(ctx, PX + 0.5, 214.5, W - PX * 2 - 1, 331, 29.5);
   ctx.strokeStyle = rgba(singer.theme.accent, 0.22);
   ctx.lineWidth = 1.5;
   ctx.stroke();
@@ -918,7 +911,7 @@ export async function renderMatchCard(options: MatchCardOptions): Promise<MatchC
 
   // Outer hairline
   ctx.beginPath();
-  ctx.roundRect(1, 1, W - 2, H - 2, 37);
+  drawRoundedRectPath(ctx, 1, 1, W - 2, H - 2, 37);
   ctx.strokeStyle = rgba(singer.theme.accent, 0.18);
   ctx.lineWidth = 2;
   ctx.stroke();

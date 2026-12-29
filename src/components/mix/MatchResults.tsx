@@ -1,15 +1,18 @@
-import React from 'react';
-import { Check, Copy, Image as ImageIcon, Plus } from 'lucide-react';
+import React, { useMemo } from 'react';
+import { Check, Copy, Image as ImageIcon } from 'lucide-react';
 import type { MatchHit, MatchResult } from '../../../shared/songMatch';
+import { getUniversalGiftSignature, priceLabel, songPriceSignature } from '../../../shared/songs';
 import type { SingerProfile, SongItem } from '../../types';
 
 interface MatchResultsProps {
   singer: SingerProfile;
   result: MatchResult;
   selectedIds: ReadonlySet<string>;
+  copiedId?: string | null;
   onToggleSelect: (songId: string) => void;
+  onSelectAllExact: () => void;
+  onClearSelection: () => void;
   onCopySong: (song: SongItem) => void;
-  onImportSelected: () => void;
   onOpenCard: () => void;
 }
 
@@ -23,17 +26,29 @@ export const MatchResults: React.FC<MatchResultsProps> = ({
   singer,
   result,
   selectedIds,
+  copiedId = null,
   onToggleSelect,
+  onSelectAllExact,
+  onClearSelection,
   onCopySong,
-  onImportSelected,
   onOpenCard,
 }) => {
   const { exact, possible, inputCount } = result;
   const pct = inputCount > 0 ? Math.min(100, Math.round((exact.length / inputCount) * 100)) : null;
-  const selectedCount = selectedIds.size;
+  const brandColor = `var(--ty-rose, ${singer.theme.accent})`;
+  const universalGiftSignature = useMemo(
+    () => (singer.hideGiftIconsByDefault ? getUniversalGiftSignature(singer.songs) : null),
+    [singer.hideGiftIconsByDefault, singer.songs]
+  );
 
   const renderHitRow = (hit: MatchHit) => {
     const checked = selectedIds.has(hit.song.id);
+    const isCopied = copiedId === hit.song.id;
+    const isUniversal = Boolean(
+      universalGiftSignature && songPriceSignature(hit.song) === universalGiftSignature
+    );
+    const tierLabel = isUniversal ? '' : priceLabel(hit.song);
+
     return (
       <li
         key={hit.song.id}
@@ -47,8 +62,8 @@ export const MatchResults: React.FC<MatchResultsProps> = ({
           onClick={() => onToggleSelect(hit.song.id)}
           className="flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-md border transition-colors"
           style={{
-            borderColor: checked ? singer.theme.accent : 'rgba(35,40,52,0.22)',
-            backgroundColor: checked ? singer.theme.accent : '#FFFFFF',
+            borderColor: checked ? brandColor : 'rgba(35,40,52,0.22)',
+            backgroundColor: checked ? brandColor : '#FFFFFF',
             color: checked ? '#FFFFFF' : 'transparent',
           }}
         >
@@ -61,8 +76,16 @@ export const MatchResults: React.FC<MatchResultsProps> = ({
               {hit.song.title}
             </span>
             {hit.song.artist && (
-              <span className="truncate text-[11.5px]" style={{ color: singer.theme.artistTint }}>
+              <span
+                className="truncate text-[11.5px]"
+                style={{ color: `var(--ty-sub, ${singer.theme.artistTint})` }}
+              >
                 {hit.song.artist}
+              </span>
+            )}
+            {tierLabel && (
+              <span className="rounded-full bg-black/[0.05] px-1.5 py-[1px] text-[10px] font-medium text-[var(--text-secondary)]">
+                {tierLabel}
               </span>
             )}
             {hit.reason && (
@@ -83,10 +106,13 @@ export const MatchResults: React.FC<MatchResultsProps> = ({
           onClick={() => onCopySong(hit.song)}
           aria-label={`复制点歌指令 ${hit.song.title}`}
           className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 text-[11.5px] font-medium transition-colors"
-          style={{ backgroundColor: singer.theme.accentSoft, color: singer.theme.accent }}
+          style={{
+            backgroundColor: isCopied ? brandColor : singer.theme.accentSoft,
+            color: isCopied ? '#FFFFFF' : brandColor,
+          }}
         >
-          <Copy className="h-3 w-3" />
-          <span>复制</span>
+          {isCopied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+          <span>{isCopied ? '已复制' : '复制'}</span>
         </button>
       </li>
     );
@@ -100,7 +126,7 @@ export const MatchResults: React.FC<MatchResultsProps> = ({
             <div className="flex items-baseline gap-2.5">
               <span
                 className="font-editorial text-[34px] leading-none font-semibold"
-                style={{ color: singer.theme.accent }}
+                style={{ color: brandColor }}
               >
                 {pct}%
               </span>
@@ -113,7 +139,7 @@ export const MatchResults: React.FC<MatchResultsProps> = ({
             <div className="flex items-baseline gap-2">
               <span
                 className="font-editorial text-[32px] leading-none font-semibold"
-                style={{ color: singer.theme.accent }}
+                style={{ color: brandColor }}
               >
                 {exact.length}
               </span>
@@ -134,7 +160,7 @@ export const MatchResults: React.FC<MatchResultsProps> = ({
             type="button"
             onClick={onOpenCard}
             className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-[12.5px] font-medium ring-1 ring-black/10 transition-colors hover:bg-black/[0.02]"
-            style={{ color: singer.theme.accent }}
+            style={{ color: brandColor }}
           >
             <ImageIcon className="h-3.5 w-3.5" />
             <span>生成契合度小卡</span>
@@ -150,9 +176,26 @@ export const MatchResults: React.FC<MatchResultsProps> = ({
         <>
           {exact.length > 0 && (
             <section className="space-y-2">
-              <div className="flex items-center justify-between text-[12px] font-medium text-[var(--text-secondary)]">
-                <span>精准命中（{exact.length} 首）</span>
-                <span>已默认勾选</span>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] font-medium text-[var(--text-secondary)]">
+                <span className="font-display-serif text-[14px] font-semibold text-[var(--text-primary)]">
+                  精准命中（{exact.length} 首）
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={onSelectAllExact}
+                    className="cursor-pointer rounded-full px-2 py-0.5 text-[11.5px] hover:bg-black/[0.05] hover:text-[var(--text-primary)]"
+                  >
+                    全选精准
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onClearSelection}
+                    className="cursor-pointer rounded-full px-2 py-0.5 text-[11.5px] hover:bg-black/[0.05] hover:text-[var(--text-primary)]"
+                  >
+                    清空勾选
+                  </button>
+                </div>
               </div>
               <ul className="space-y-1.5">{exact.map(renderHitRow)}</ul>
             </section>
@@ -161,25 +204,14 @@ export const MatchResults: React.FC<MatchResultsProps> = ({
           {possible.length > 0 && (
             <section className="space-y-2">
               <div className="flex items-center justify-between text-[12px] font-medium text-[var(--text-secondary)]">
-                <span>疑似版本 / 同名待确认（{possible.length} 首）</span>
+                <span className="font-display-serif text-[14px] font-semibold text-[var(--text-primary)]">
+                  疑似版本 / 同名待确认（{possible.length} 首）
+                </span>
                 <span>请按需手动勾选</span>
               </div>
               <ul className="space-y-1.5">{possible.map(renderHitRow)}</ul>
             </section>
           )}
-
-          <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-            <button
-              type="button"
-              disabled={selectedCount === 0}
-              onClick={onImportSelected}
-              className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full px-5 text-[13px] font-medium text-white transition-opacity hover:opacity-92 disabled:cursor-not-allowed disabled:opacity-40"
-              style={{ backgroundColor: singer.theme.accent }}
-            >
-              <Plus className="h-4 w-4" />
-              <span>导入选中 {selectedCount} 首到待点夹</span>
-            </button>
-          </div>
         </>
       )}
     </div>

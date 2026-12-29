@@ -320,6 +320,16 @@ test('Marathon view derivation & stage polling reconciliation helpers', () => {
     reconcileStageSnapshot(snap5, { ...snap5, version: 'moxy.11', rev: 6 }, 'moxy.10'),
     { kind: 'mismatch', serverVersion: 'moxy.11' }
   );
+  // Standalone live OBS must NOT accept stage indices before authoritative catalog version arrives
+  assert.deepEqual(
+    reconcileStageSnapshot(null, snap5, '', true),
+    { kind: 'mismatch', serverVersion: 'moxy.10' }
+  );
+});
+
+test('Mix row layout: .mix-add-btn stays in-flow (no negative right overflow clipped by content-visibility)', () => {
+  const mixCss = readFileSync(join(process.cwd(), 'src/components/mix/mix.css'), 'utf8');
+  assert.equal(/\.mix-add-btn[\s\S]*?right\s*:\s*-/.test(mixCss), false, '.mix-add-btn must not use negative right offset');
 });
 
 test('Public bundle isolation: OBS source files contain zero forbidden keywords', () => {
