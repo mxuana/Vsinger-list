@@ -1314,7 +1314,7 @@ function App() {
                   <p>
                     {singers.length <= 1
                       ? '至少保留一位主播。'
-                      : '将永久删除当前主播的歌单、历史快照和账号，所有登录会话及入口立即失效。'}
+                      : '将永久删除当前主播的歌单、历史快照、棉花糖活动及全部来信和账号，所有登录会话及入口立即失效。'}
                   </p>
                   <button
                     type="button"
@@ -1446,7 +1446,7 @@ function App() {
         <Modal title="删除当前主播" locked={busy} close={() => setDeleteTarget(undefined)}>
           <form className="stack" onSubmit={deleteSinger}>
             <p>
-              即将永久删除「{deleteTarget.name}」的歌单、全部快照及主播账号，无法撤销。管理员入口不受影响。
+              即将永久删除「{deleteTarget.name}」的歌单、全部快照、棉花糖活动及全部来信、主播账号，无法撤销。管理员入口不受影响。
               {dirty && '未发布的草稿也将丢失。'}
             </p>
             <strong>{deleteTarget.slug}.vsinglist.top</strong>

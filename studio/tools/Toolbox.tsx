@@ -5,6 +5,7 @@ import {
   Grid3x3,
   Image as ImageIcon,
   ListMusic,
+  Mail,
   Monitor,
   QrCode,
   Radio,
@@ -19,8 +20,9 @@ import { BingoBoard, validBingoMask } from './BingoBoard';
 import { ReleaseReport, type JustPublishedDiff } from './ReleaseReport';
 import { useStage } from './useStage';
 import './tools.css';
+import { MallowTool } from './mallow/MallowTool';
 
-export type ToolboxSection = 'overview' | 'obs' | 'marathon' | 'bingo' | 'release';
+export type ToolboxSection = 'overview' | 'obs' | 'marathon' | 'bingo' | 'release' | 'mallow';
 
 export interface ToolboxProps {
   publishedProfile: SingerProfile;
@@ -118,8 +120,9 @@ export function Toolbox({
                 ['marathon', '百首连唱'],
                 ['bingo', '3×3 宾果'],
                 ['release', '上新战报'],
+                ['mallow', '棉花糖'],
               ] as const
-            ).map(([key, label]) => (
+            ).filter(([key]) => key !== 'mallow' || canSyncStage).map(([key, label]) => (
               <button
                 key={key}
                 type="button"
@@ -222,6 +225,19 @@ export function Toolbox({
             </div>
           </section>
 
+          {canSyncStage && <section className="sheet">
+            <div className="utilityRow">
+              <div className="utilityMain">
+                <span className="tileIcon"><Mail /></span>
+                <div>
+                  <h3>棉花糖 · 匿名收信箱</h3>
+                  <p>为每场活动单独收信，分享二维码，精选来信并在直播时读信。</p>
+                </div>
+              </div>
+              <button type="button" className="btn primary sm" onClick={() => onSelectSection('mallow')}>打开收信箱</button>
+            </div>
+          </section>}
+
           {/* Publishing & Share Utilities */}
           <section className="sheet">
             <h2>宣发与图册导出</h2>
@@ -298,6 +314,11 @@ export function Toolbox({
             </div>
           </section>
         </div>
+      )}
+
+      {section === 'mallow' && canSyncStage && (
+        <MallowTool key={publishedProfile.id} singer={publishedProfile} volume={volume}
+          requestAvatar={requestAvatar} getCsrf={getCsrf} onNotify={onNotify} />
       )}
 
       {section === 'obs' && (

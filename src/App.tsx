@@ -19,6 +19,7 @@ import {
   ListChecks,
 } from 'lucide-react';
 import { BiliBadgeType, SongItem } from './types';
+import { MallowPage } from './components/MallowPage';
 import { useCatalog } from './useCatalog';
 import { DaylightVinylHero } from './components/DaylightVinylHero';
 import { SongRow } from './components/SongRow';
@@ -307,6 +308,9 @@ export function App() {
     };
   }, []);
 
+  if (/^\/mallow(?:\/|$)/.test(location.pathname)) {
+    return <MallowPage key={location.pathname + location.search} url={new URL(location.href)} />;
+  }
   if (!route) {
     return (
       <MotionConfig reducedMotion={reducedMotion ? 'always' : 'never'}>

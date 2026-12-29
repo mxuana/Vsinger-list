@@ -1,0 +1,63 @@
+.mallowPage {
+  --dye: #405eab;
+  --wash-a: #cbe5ff;
+  --wash-b: #ffe2d4;
+  --paper: #f8f8ff;
+  --ink: color-mix(in srgb, var(--dye) 42%, #1d2331);
+  --rule: color-mix(in srgb, var(--dye) 21%, transparent);
+  color: var(--ink);
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: clamp(18px, 6vh, 80px) 14px;
+  background: radial-gradient(ellipse at 4% 5%, var(--wash-a), transparent 64%),
+    radial-gradient(ellipse at 100% 88%, var(--wash-b), transparent 56%), var(--paper);
+  font: 14px/1.75 "Noto Sans SC", sans-serif;
+}
+.mallowPage[data-paper="linsang"] { --dye:#355580; --wash-a:#b3c6dd; --wash-b:#a7bdd5; --paper:#e5ecf3 }
+.mallowPage[data-paper="linsuyue"] { --dye:#982a3b; --wash-a:#f4b8b1; --wash-b:#f7d9aa; --paper:#fff9f5 }
+.mallowPage[data-paper="tangyu"] { --dye:#a43c64; --wash-a:#ffd8e6; --wash-b:#efdafa; --paper:#fff8fa }
+.mallowPage article {
+  margin: auto;
+  max-width: 600px;
+  padding: clamp(22px, 5vw, 46px);
+  background: linear-gradient(150deg, #fffffff5, #ffffffc9);
+  border: 1px solid white;
+  border-radius: 10px;
+  outline: 1px solid var(--rule);
+  outline-offset: -9px;
+  box-shadow: 0 24px 72px #20264212, 0 4px 12px #20264208;
+  overflow-wrap: anywhere;
+}
+.mallowPage header, .mallowPage header div, .mallowPage header span, .mallowPage button,
+.mallowPage h2 { display:flex; align-items:center; gap:9px; color:var(--dye) }
+.mallowPage header { justify-content:space-between; letter-spacing:.15em; font-size:12px }
+.mallowPage header span {
+  justify-content:center; width:54px; height:62px; border:1px dashed;
+  outline:3px solid white; background:var(--paper); transform:rotate(7deg); box-shadow:1px 4px 9px #0001;
+}
+.mallowPage .mallowTo { color:var(--dye); margin-top:10px }
+.mallowPage h1, .mallowPage h2 { font:600 clamp(24px, 4vw, 34px)/1.5 "Noto Serif SC",serif; margin:4px 0 12px }
+.mallowPage .mallowNote { white-space:pre-wrap; font-size:15px }
+.mallowPage form { display:grid; gap:16px; margin:22px 0 16px; min-width:0 }
+.mallowPage label { min-width:0; font-weight:500 }
+.mallowPage small, .mallowPage footer { font:400 12px/1.8 "Noto Sans SC",sans-serif; color:#565c6a }
+.mallowPage label small { float:right; font-variant-numeric:tabular-nums }
+.mallowPage textarea, .mallowPage input {
+  display:block; width:100%; margin-top:7px; border-radius:8px; background:#ffffffa8;
+  border:1px solid var(--rule); padding:10px 14px; font:400 16px/2 "Noto Sans SC",sans-serif;
+}
+.mallowPage textarea { resize:vertical; background:repeating-linear-gradient(transparent 0 31px,var(--rule) 31px 32px) 0 10px }
+.mallowPage :focus-visible { outline:2px solid var(--dye); outline-offset:2px }
+.mallowPage button {
+  cursor:pointer; padding:12px 22px; border-radius:999px; color:white; background:var(--dye); justify-content:center;
+}
+.mallowPage button:disabled { cursor:default; opacity:.55 }
+.mallowPage section,.mallowPage [role=status] { margin:24px 0; padding:18px; background:var(--paper); border-radius:12px }
+.mallowPage section button { margin-top:14px }
+.mallowPage [role=alert] { color:#a12e3d }
+.mallowPage footer { margin-top:16px; text-align:center }
+.mallowPage a { display:block; margin:22px auto 0; width:fit-content; text-decoration:underline; text-underline-offset:5px }
+@media (prefers-reduced-motion:no-preference) {
+  .mallowPage article { animation:letter-in .28s ease-out }
+  @keyframes letter-in { from { opacity:0; transform:translateY(6px) } }
+}

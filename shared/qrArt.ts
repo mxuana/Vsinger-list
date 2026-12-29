@@ -17,7 +17,7 @@ function tint(a: string, b: string, t: number) {
   return '#' + rgb(a).map((v, i) => Math.round(mix(v, end[i], t)).toString(16).padStart(2, '0')).join('');
 }
 
-function palette(theme: SingerTheme) {
+export function palette(theme: SingerTheme) {
   const { accent, causticColors: washes, bgPage } = theme;
   const rain = theme.ambientEffect === 'rain';
   const crimson = accent === '#A12E3D';
@@ -77,7 +77,7 @@ function flower(c: Ctx, x: number, y: number, r: number, color: string, core: st
   circle(c, x, y, r * .29, core);
 }
 
-async function loadAvatar(profile: Profile, signal: AbortSignal, request?: AvatarRequest) {
+export async function loadAvatar(profile: Profile, signal: AbortSignal, request?: AvatarRequest) {
   const src = profile.avatar?.trim();
   if (!src) return;
   try {
@@ -115,7 +115,7 @@ function crop(photo: ImageBitmap, src: string | undefined, field: boolean, color
   return c;
 }
 
-function portrait(profile: Profile, p: Palette, photo?: ImageBitmap) {
+export function portrait(profile: Profile, p: Palette, photo?: ImageBitmap) {
   if (photo) return crop(photo, profile.avatar, false, p.washes[0]).canvas;
   const c = surface(480);
   const wash = c.createLinearGradient(60, 20, 420, 460);
@@ -134,7 +134,7 @@ function portrait(profile: Profile, p: Palette, photo?: ImageBitmap) {
   return c.canvas;
 }
 
-function badge(c: Ctx, face: HTMLCanvasElement, x: number, y: number, radius: number) {
+export function badge(c: Ctx, face: HTMLCanvasElement, x: number, y: number, radius: number) {
   c.save();
   c.beginPath();
   c.arc(x, y, radius, 0, tau);
@@ -400,7 +400,7 @@ function ornaments(c: Ctx, p: Palette, volume: number) {
   }
 }
 
-function card(profile: Profile, p: Palette, url: string, face: HTMLCanvasElement, art: HTMLCanvasElement, volume: number) {
+function card(profile: Profile, p: Palette, url: string, face: HTMLCanvasElement, art: HTMLCanvasElement, volume: number, activity?: string) {
   const c = surface(W, H);
   stock(c, p, volume);
   ornaments(c, p, volume);
@@ -422,8 +422,8 @@ function card(profile: Profile, p: Palette, url: string, face: HTMLCanvasElement
     c.restore();
   }
   lettering('DAYLIGHT SOUND FIELD', 169, 104, 19, p.mid, 4, sans, 'left');
-  lettering('白昼声场', 98, 191, 104, p.dark, 14, serif, 'left');
-  lettering(p.title + ' · 扫码打开' + (profile.songs.length >= 1000 ? '千首' : '专属') + '点歌册',
+  lettering(activity ? '棉花糖' : '白昼声场', 98, 191, 104, p.dark, 14, serif, 'left');
+  lettering(activity ? '匿名收信箱 · 署名选填' : p.title + ' · 扫码打开' + (profile.songs.length >= 1000 ? '千首' : '专属') + '点歌册',
     101, 286, 29, p.mid, 3, serif, 'left', 550);
   place(record(p, face), 840, 195, 248, 15, '#25344e54');
   c.save();
@@ -432,14 +432,22 @@ function card(profile: Profile, p: Palette, url: string, face: HTMLCanvasElement
   lettering('VOL.  ' + String(volume).padStart(2, '0') + '    /    ' + p.label, 0, 0, 19, p.mid, 4, sans, 'center', 555);
   c.restore();
   place(art, 540, 712, 748, 23, '#34497630');
-  lettering(profile.name.trim() || '未命名', 540, 1162, 74, p.dark, 3);
-  lettering(new URL(url).host, 540, 1242, 36, p.mid, 2, 'Baskerville, "Times New Roman", serif', 'center', 900, 400);
-  lettering('扫码直达专属歌单', 540, 1339, 28, p.dark, 2, sans, 'center', 392, 500);
+  if (activity) {
+    const chars = Array.from(activity);
+    const split = chars.length > 20 ? Math.ceil(chars.length / 2) : chars.length;
+    lettering(chars.slice(0, split).join(''), 540, chars.length > split ? 1144 : 1172, 54, p.dark, 2);
+    if (chars.length > split) lettering(chars.slice(split).join(''), 540, 1208, 54, p.dark, 2);
+    lettering('写给 ' + profile.name, 540, 1270, 34, p.mid, 2);
+  } else {
+    lettering(profile.name.trim() || '未命名', 540, 1162, 74, p.dark, 3);
+    lettering(new URL(url).host, 540, 1242, 36, p.mid, 2, 'Baskerville, "Times New Roman", serif', 'center', 900, 400);
+  }
+  lettering(activity ? '扫码写一封信' : '扫码直达专属歌单', 540, 1339, 28, p.dark, 2, sans, 'center', 392, 500);
   return c.canvas;
 }
 
 export async function createQrArt(profile: Profile, options: {
-  url: string; signal?: AbortSignal; requestAvatar?: AvatarRequest; volume?: number;
+  url: string; activity?: string; signal?: AbortSignal; requestAvatar?: AvatarRequest; volume?: number;
 }) {
   const { url } = options;
   // The QR byte encoder expects ASCII. Preserve bare origins without an extra slash.
@@ -450,7 +458,7 @@ export async function createQrArt(profile: Profile, options: {
   let photo: ImageBitmap | undefined;
   try {
     const fonts = safeLoadFonts(['600 48px "Noto Serif SC"', '500 28px "Noto Sans SC"'],
-      [profile.name, '扫码直达专属歌单']);
+      [profile.name + (options.activity || ''), options.activity ? '扫码写一封信' : '扫码直达专属歌单']);
     const ready = Promise.race([fonts, new Promise(resolve => setTimeout(resolve, 1400))]);
     photo = await loadAvatar(profile, signal, options.requestAvatar);
     await ready;
@@ -459,7 +467,7 @@ export async function createQrArt(profile: Profile, options: {
     const face = portrait(profile, p, photo);
     const art = artwork(p, payload, face, photo && crop(photo, profile.avatar, true, p.washes[0]));
     let print: HTMLCanvasElement | undefined;
-    return { art, card: () => print ??= card(profile, p, url, face, art, volume) };
+    return { art, card: () => print ??= card(profile, p, url, face, art, volume, options.activity) };
   } finally {
     cleanup();
     photo?.close();

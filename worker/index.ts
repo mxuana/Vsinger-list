@@ -6,6 +6,8 @@ import studio from './generated/studioBundle';
 import { context, json, privateHeaders, type Context, type Session } from './auth';
 import { blank, check, HttpError, normalize } from './profile';
 import { digest, hashPassword, randomKey } from './security';
+import { mallowSlug, type PublicBox } from '../shared/mallow';
+import { cleanupMallow, privateMallow, publicMallow, publicMallowQuery } from './mallow';
 import { proxyAvatar } from './avatar';
 import { listStudioWishes, mutateStudioWish, submitPublicWish } from './wishes';
 import { readPrivateStage, readPublicStage, writeStage } from './stage';
@@ -39,12 +41,17 @@ async function serveViewerHtml(request: Request, env: Env, url: URL) {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
   }
-  const slug = hostSlug(url.hostname);
+  const mallow = /^\/mallow(?:\/([^/]*))?\/?$/.exec(url.pathname);
+  const slug = mallow ? mallowSlug(url) : hostSlug(url.hostname);
   const asset = () => env.ASSETS.fetch(new Request(new URL('/', request.url), { method: 'GET' }));
   const production = url.hostname.replace(/\.$/, '').endsWith('.vsinglist.top');
-  if (!slug || (!env.DB && (!production || isViewerSlug(slug)))) return asset();
+  if (!mallow && (!slug || (!env.DB && (!production || isViewerSlug(slug))))) return asset();
+  const activity = mallow && slug && env.DB && /^[a-f0-9]{32}$/.test(mallow[1])
+    ? await publicMallowQuery(env.DB, slug, mallow[1]).first<PublicBox>() : null;
 
-  const meta = await env.DB?.prepare(
+  const meta = mallow ? {
+    id: '', name: activity?.name || '白昼声场', subtitle: '', bio: '', avatar: '', songCount: 0,
+  } : await env.DB?.prepare(
       `SELECT id,
         json_extract(profile,'$.name') AS name,
         json_extract(profile,'$.subtitle') AS subtitle,
@@ -77,13 +84,13 @@ async function serveViewerHtml(request: Request, env: Env, url: URL) {
   }
 
   const count = meta.songCount ?? 0;
-  const pageTitle = `${meta.name} · 专属歌单`;
+  const pageTitle = mallow ? `${activity?.title ?? '棉花糖'} · ${meta.name}的收信箱` : `${meta.name} · 专属歌单`;
   const ogTitle = count > 0 ? `${meta.name} · 专属歌单（${count} 首）` : pageTitle;
   const descParts = [meta.subtitle, meta.bio].map((s) => s?.trim()).filter(Boolean);
-  const description = descParts.length
+  const description = mallow ? Array.from(activity?.description || '给主播写一封信，署名选填。').slice(0, 140).join('') : descParts.length
     ? Array.from(descParts.join(' · ')).slice(0, 140).join('')
     : `${meta.name} 的白昼声场专属歌单，点击歌名一键复制点歌指令。`;
-  const canonicalUrl = `${url.origin}/`;
+  const canonicalUrl = url.origin + (mallow ? url.pathname : '/');
   const avatar = meta.avatar?.trim() || '';
   const ogImage = avatar.startsWith('/avatars/')
     ? `${url.origin}${avatar}`
@@ -92,6 +99,7 @@ async function serveViewerHtml(request: Request, env: Env, url: URL) {
       : '';
 
   const tags = [
+    ...(mallow ? ['<meta name="robots" content="noindex, nofollow" />'] : []),
     `<meta name="description" content="${escapeHtml(description)}" />`,
     `<meta property="og:type" content="website" />`,
     `<meta property="og:site_name" content="白昼声场" />`,
@@ -108,6 +116,10 @@ async function serveViewerHtml(request: Request, env: Env, url: URL) {
     .replace('</head>', () => `    ${tags}\n  </head>`);
 
   const headers = new Headers(assetRes.headers);
+  if (mallow) {
+    headers.set('X-Robots-Tag', 'noindex, nofollow');
+    headers.set('Referrer-Policy', 'no-referrer');
+  }
   headers.delete('content-length');
   headers.delete('etag');
   headers.delete('last-modified');
@@ -156,6 +168,7 @@ async function deleteSinger(c: Context, user: Session, id: string, confirmName: 
     sql(`DELETE FROM accounts WHERE role='singer' AND singer_id=(${target})`, ...args),
     sql(`DELETE FROM singer_versions WHERE singer_id=(${target})`, ...args),
     sql(`DELETE FROM song_wishes WHERE singer_id=(${target})`, ...args),
+    sql(`DELETE FROM mallow_boxes WHERE singer_id=(${target})`, ...args),
     sql(`DELETE FROM live_stage WHERE singer_id=(${target})`, ...args),
     sql(`INSERT INTO audit_logs(actor,action,target) SELECT ?,'删除主播',? WHERE EXISTS (${target})`,
       user.id, id, ...args),
@@ -356,6 +369,9 @@ async function api(request: Request, c: Context, path: string) {
 }
 
 export default {
+  async scheduled(_event: unknown, env: Env) {
+    if (env.DB) await env.DB.batch(cleanupMallow(env.DB));
+  },
   async fetch(request: Request, env: Env) {
     const res = await route(request, env);
     return request.method === 'HEAD' ? new Response(null, res) : res;
@@ -384,6 +400,15 @@ async function route(request: Request, env: Env) {
       const read = request.method === 'GET' || request.method === 'HEAD';
       if (read && (path === '/api/catalog' || path === '/api/version')) {
         return await catalog(env.DB, url);
+      }
+      const mallow = /^\/api\/mallow\/([^/]+)$/.exec(path);
+      if (mallow && (read || request.method === 'POST')) {
+        check(env.DB, '暂时无法使用', 503);
+        return await publicMallow(request, env.DB, url, mallow[1]);
+      }
+      if (path.startsWith('/api/studio/mallow/')) {
+        check(env.DB, '暂时无法使用', 503);
+        return await privateMallow(request, context(request, env.DB), url);
       }
       if (read && path === '/api/stage') {
         check(env.DB, '暂时无法使用', 503);

@@ -21,6 +21,15 @@ export function sanitizeFilename(raw: string, fallback = 'export'): string {
   return clean(raw) || clean(fallback) || 'export';
 }
 
+export function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = sanitizeFilename(filename);
+  a.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 export function avatarProxyUrl(singerId: string, avatarUrl?: string): string {
   const path = '/api/avatar/' + encodeURIComponent(singerId);
   if (!avatarUrl) return path;

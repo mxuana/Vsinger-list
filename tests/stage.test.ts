@@ -39,7 +39,7 @@ async function query(sql: string, instance = mf) {
 type Credential = { url: string; password: string; id: string };
 let root: Credential, moxy: Credential, koi: Credential;
 
-async function connect(credential: Credential, instance = mf) {
+export async function connect(credential: Credential, instance = mf) {
   const { origin, pathname } = new URL(credential.url);
   const page = await instance.dispatchFetch(credential.url);
   assert.equal(page.status, 200);
@@ -78,7 +78,7 @@ async function connect(credential: Credential, instance = mf) {
 }
 
 before(async () => {
-  for (const m of ['0001_init', '0002_retention', '0003_wishes', '0004_live_stage']) {
+  for (const m of ['0001_init', '0002_retention', '0003_wishes', '0004_live_stage', '0005_marshmallow']) {
     await query(readFileSync(`migrations/${m}.sql`, 'utf8'));
   }
   await query(catalogSQL());

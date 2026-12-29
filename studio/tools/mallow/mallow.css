@@ -1,0 +1,37 @@
+.mallowTool, .mallowTool > *, .mallowTool .row, .mallowTool .field, .mallowTool .formGrid > * { min-width:0; max-width:100% }
+.mallowTool { grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere }
+.mallowDescription { white-space:pre-wrap; max-height:12em; overflow:auto }
+.mallowRow { display:grid; grid-template-columns:auto minmax(0,1fr); gap:10px; align-items:start; padding:16px 0; border-top:1px solid var(--line) }
+.mallowRow > input { margin-top:4px }
+.mallowRow .row { grid-column:2 }
+.mallowSnippet { background:none; border:0; text-align:left; padding:0; min-width:0; overflow-wrap:anywhere }
+.mallowSnippet strong { color:var(--accent-ink); margin-right:16px }
+.mallowSnippet span { margin-top:6px; white-space:pre-wrap; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; line-height:1.8 }
+html:has(.mallowReader[open]) { overflow:hidden }
+dialog.mallowReader {
+  position:fixed; inset:0; margin:auto; width:50vw; height:58vh; height:58dvh;
+  max-width:calc(100vw - 24px); max-height:calc(100dvh - 24px); overflow:auto;
+  background:linear-gradient(145deg, white, var(--paper)); border:1px solid white;
+}
+dialog.mallowReader::backdrop { background:#18233866; backdrop-filter:blur(4px) }
+.readerLayout {
+  height:100%; min-height:0; display:flex; flex-direction:column;
+  gap:12px; padding:clamp(14px, 1.8vw, 32px);
+}
+.readerLayout > * { flex:none; min-width:0 }
+.readerLayout > .line strong { flex:1; min-width:0; font:600 19px/1.4 'Noto Serif SC',serif; color:var(--accent-ink) }
+.readerLayout > .readerBody {
+  flex:1 1 auto; min-height:110px; overflow:auto; overscroll-behavior:contain; white-space:pre-wrap;
+  padding:12px 6px; border-block:1px solid var(--edge); font:500 24px/1.85 'Noto Serif SC',serif;
+}
+.readerLayout [role=alert] { color:#a12e3d }
+@media (prefers-reduced-motion:no-preference) { .readerBody { scroll-behavior:smooth } }
+@media (max-width:1080px), (max-height:720px) {
+  dialog.mallowReader { width:min(680px, calc(100vw - 24px)); height:82vh; height:82dvh }
+}
+@media (max-width:640px) {
+  dialog.mallowReader { height:90vh; height:90dvh }
+  .readerLayout { gap:9px }
+  .readerLayout .row { gap:5px }
+  .mallowTool .formGrid { grid-template-columns:minmax(0,1fr) }
+}

@@ -10,7 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import type { SingerProfile, SongItem } from '../../src/types';
-import { sanitizeFilename } from '../../shared/canvasUtils';
+import { downloadBlob } from '../../shared/canvasUtils';
 import { copyToClipboard } from '../../shared/clipboard';
 import { addedSongs } from '../../shared/releaseDiff';
 import { paginateSongbook } from '../../shared/songbookPagination';
@@ -43,15 +43,6 @@ export interface ReleaseReportProps {
   apiPrefix: string;
   justPublished?: JustPublishedDiff | null;
   onNotify: (msg: string, kind?: 'ok' | 'err') => void;
-}
-
-function downloadBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = sanitizeFilename(filename);
-  a.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 export function ReleaseReport({
