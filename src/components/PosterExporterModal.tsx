@@ -6,6 +6,8 @@ import { BiliBadgeType, SingerProfile, SongItem } from '../types';
 import { getSongPrices, songBadges } from '../../shared/songs';
 import { songbookUrl } from '../../shared/singerUrl';
 import { renderTonightCard } from '../../shared/tonightCard';
+import type { SongbookFormat } from '../../shared/songbookPagination';
+import { SongbookPreview } from './SongbookPreview';
 import { SongBadges, BILI_BADGE_META } from './BiliBadge';
 import { getStyleDotColor } from './SongRow';
 
@@ -20,7 +22,7 @@ interface PosterExporterModalProps {
   onNotify: (msg: string) => void;
 }
 
-type ExportKind = 'tonight' | 'full';
+type ExportKind = 'tonight' | 'full' | 'pages';
 type TonightPreset = 'random' | 'filtered' | 'featured' | 'new';
 
 const POSTER_WIDTH = 920;
@@ -100,6 +102,8 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
   const [exportKind, setExportKind] = useState<ExportKind>('tonight');
   const [posterMode, setPosterMode] = useState<'length' | 'style'>(initialMode);
   const [columns, setColumns] = useState<3 | 4>(3);
+  const [format, setFormat] = useState<SongbookFormat>('3:4');
+  const [bookBusy, setBookBusy] = useState(false);
   const [showNotice, setShowNotice] = useState(true);
   const [showArtist, setShowArtist] = useState(true);
   const [onlyNew, setOnlyNew] = useState(false);
@@ -207,6 +211,24 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
     );
     return nonScKeys.size === 1;
   }, [hiddenBadgeCount, visibleUsedBadges, exportHasFreeSongs, songs]);
+
+  const legendNote = exportAllFree
+    ? '全部歌曲均可免费点歌'
+    : hiddenBadgeCount === 0
+      ? exportHasFreeSongs
+        ? '无标 · 免费点歌'
+        : ''
+      : visibleUsedBadges.length === 0
+        ? '本图未展示礼物标识，点歌条件以直播间公告为准'
+        : onlyScShownOnUniformPaidBase
+          ? '未标注 SC 的歌曲按普通点歌规则执行，详见上方公告'
+          : '仅展示部分礼物标识，点歌条件以直播间公告为准';
+
+  const bookOptions = useMemo(() => ({
+    singer, songs, volume, format, mode: posterMode, showNotice, showArtist,
+    visibleBadges, showNewTag, showFeaturedTag, legendNote,
+  }), [singer, songs, volume, format, posterMode, showNotice, showArtist,
+    visibleBadges, showNewTag, showFeaturedTag, legendNote]);
 
   const badgeSummaryText = useMemo(() => {
     if (!usedBadges.length) return '无礼物标识';
@@ -432,34 +454,48 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.975 }}
             transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
-            className="relative z-10 flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-3xl bg-[#FBF9F6] shadow-2xl ring-1 ring-black/10"
+            className={`relative z-10 flex max-h-[92vh] w-full max-w-5xl flex-col rounded-3xl bg-[#FBF9F6] shadow-2xl ring-1 ring-black/10 ${exportKind === 'pages' ? 'h-[92dvh] overflow-y-auto' : 'overflow-hidden'}`}
           >
             {/* Top Controls Bar (solid warm paper surface, zero backdrop-blur jank) */}
-            <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--hairline)] bg-white px-4 py-3 sm:px-5">
-              <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                <div className="inline-flex rounded-full bg-black/[0.06] p-0.5 text-[12px] font-medium">
+            <div className="relative flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-[var(--hairline)] bg-white px-3 py-3 sm:pr-14 sm:pl-5">
+              <fieldset disabled={bookBusy} className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
+                <div className="mr-9 inline-flex rounded-full bg-black/[0.06] p-0.5 text-[12px] font-medium whitespace-nowrap sm:mr-0">
                   <button
                     type="button"
+                    aria-pressed={exportKind === 'tonight'}
                     onClick={() => setExportKind('tonight')}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded-full px-3 py-1 transition-colors duration-150"
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-full px-2 py-1.5 transition-colors duration-150 sm:px-3"
                     style={{
                       backgroundColor: exportKind === 'tonight' ? '#fff' : 'transparent',
                       color: exportKind === 'tonight' ? singer.theme.accent : 'var(--text-secondary)',
                     }}
                   >
-                    <Sparkles className="h-3 w-3" />
+                    <Sparkles className="hidden h-3 w-3 sm:block" />
                     <span>今夜小卡</span>
                   </button>
                   <button
                     type="button"
+                    aria-pressed={exportKind === 'full'}
                     onClick={() => setExportKind('full')}
-                    className="cursor-pointer rounded-full px-3 py-1 transition-colors duration-150"
+                    className="cursor-pointer rounded-full px-2 py-1.5 transition-colors duration-150 sm:px-3"
                     style={{
                       backgroundColor: exportKind === 'full' ? '#fff' : 'transparent',
                       color: exportKind === 'full' ? 'var(--text-primary)' : 'var(--text-secondary)',
                     }}
                   >
                     完整长图
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={exportKind === 'pages'}
+                    onClick={() => setExportKind('pages')}
+                    className="cursor-pointer rounded-full px-2 py-1.5 transition-colors duration-150 sm:px-3"
+                    style={{
+                      backgroundColor: exportKind === 'pages' ? '#fff' : 'transparent',
+                      color: exportKind === 'pages' ? 'var(--text-primary)' : 'var(--text-secondary)',
+                    }}
+                  >
+                    自动分页套图
                   </button>
                 </div>
 
@@ -531,7 +567,13 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
                     </div>
 
                     <div className="inline-flex rounded-full bg-black/[0.045] p-0.5 text-[11.5px] sm:text-[12px]">
-                      {([3, 4] as const).map((col) => (
+                      {exportKind === 'pages' ? (['3:4', '16:9'] as const).map(value => (
+                        <button key={value} type="button" aria-pressed={format === value}
+                          onClick={() => setFormat(value)}
+                          className="cursor-pointer rounded-full px-2.5 py-1 transition-colors aria-pressed:bg-white aria-pressed:font-medium">
+                          {value === '3:4' ? '3:4 竖屏' : '16:9 横屏'}
+                        </button>
+                      )) : ([3, 4] as const).map((col) => (
                         <button
                           key={col}
                           type="button"
@@ -578,54 +620,55 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
                     </label>
                   </>
                 )}
-              </div>
+              </fieldset>
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={actionDisabled}
-                  onClick={handleCopyImage}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-[12px] font-medium text-[var(--text-primary)] shadow-xs ring-1 ring-black/10 transition-colors hover:bg-black/[0.02] active:scale-[0.97] disabled:opacity-50"
-                >
-                  {exporting === 'copy' ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : copiedOk ? (
-                    <Check className="h-3.5 w-3.5 text-[#1D8A5E]" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5" />
-                  )}
-                  <span>{copiedOk ? '已复制' : '复制图片'}</span>
-                </button>
+              {exportKind !== 'pages' && (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={actionDisabled}
+                    onClick={handleCopyImage}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-[12px] font-medium text-[var(--text-primary)] shadow-xs ring-1 ring-black/10 transition-colors hover:bg-black/[0.02] active:scale-[0.97] disabled:opacity-50"
+                  >
+                    {exporting === 'copy' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : copiedOk ? (
+                      <Check className="h-3.5 w-3.5 text-[#1D8A5E]" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    <span>{copiedOk ? '已复制' : '复制图片'}</span>
+                  </button>
 
-                <button
-                  type="button"
-                  disabled={actionDisabled}
-                  onClick={handleDownload}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-medium text-white shadow-sm transition-opacity hover:opacity-90 active:scale-[0.97] disabled:opacity-50"
-                  style={{ backgroundColor: singer.theme.accent }}
-                >
-                  {exporting === 'download' ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Download className="h-3.5 w-3.5" />
-                  )}
-                  <span>下载 PNG</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={onClose}
-                  aria-label="关闭提取长图"
-                  className="cursor-pointer rounded-full p-1.5 text-[var(--text-secondary)] transition-colors hover:bg-black/5"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    disabled={actionDisabled}
+                    onClick={handleDownload}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-medium text-white shadow-sm transition-opacity hover:opacity-90 active:scale-[0.97] disabled:opacity-50"
+                    style={{ backgroundColor: singer.theme.accent }}
+                  >
+                    {exporting === 'download' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Download className="h-3.5 w-3.5" />
+                    )}
+                    <span>下载 PNG</span>
+                  </button>
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="关闭存图"
+                className="absolute top-3 right-2 cursor-pointer rounded-full p-1.5 text-[var(--text-secondary)] transition-colors hover:bg-black/5 sm:right-4"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
 
             {/* Full-poster Gift & Tag Visibility Selector (desktop expanded, mobile collapsible) */}
-            {exportKind === 'full' && (allCatalogBadges.length > 0 || exportHasNewSongs || exportHasFeaturedSongs) && (
-              <div className="border-b border-[var(--hairline)] bg-[#FAF8F4] px-4 py-2 sm:px-5">
+            {exportKind !== 'tonight' && (usedBadges.length > 0 || exportHasNewSongs || exportHasFeaturedSongs) && (
+              <fieldset disabled={bookBusy} className="min-w-0 shrink-0 border-b border-[var(--hairline)] bg-[#FAF8F4] px-4 py-2 sm:px-5">
                 {usedBadges.length > 0 && (
                   <button
                     type="button"
@@ -757,10 +800,13 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
                     </div>
                   )}
                 </div>
-              </div>
+              </fieldset>
             )}
 
             {/* Preview Viewport */}
+            {exportKind === 'pages' ? (
+              <SongbookPreview options={bookOptions} shareUrl={shareUrl} onBusy={setBookBusy} />
+            ) : (
             <div
               ref={viewportRef}
               className="flex-1 overflow-x-hidden overflow-y-auto bg-[#E6E5E0] p-4 sm:p-7"
@@ -896,17 +942,6 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
                                 (showFeaturedTag && exportHasFeaturedSongs) ||
                                 (showNewTag && exportHasNewSongs) ||
                                 visibleUsedBadges.length > 0;
-                              const legendNote = exportAllFree
-                                ? '全部歌曲均可免费点歌'
-                                : hiddenBadgeCount === 0
-                                  ? exportHasFreeSongs
-                                    ? '无标 · 免费点歌'
-                                    : ''
-                                  : visibleUsedBadges.length === 0
-                                    ? '本图未展示礼物标识，点歌条件以直播间公告为准'
-                                    : onlyScShownOnUniformPaidBase
-                                      ? '未标注 SC 的歌曲按普通点歌规则执行，详见上方公告'
-                                      : '仅展示部分礼物标识，点歌条件以直播间公告为准';
                               if (!legendHasTags && !legendNote) return null;
                               return (
                                 <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-[#6F7484]">
@@ -989,6 +1024,7 @@ export const PosterExporterModal: React.FC<PosterExporterModalProps> = ({
                 </div>
               )}
             </div>
+            )}
           </motion.div>
         </div>
       )}

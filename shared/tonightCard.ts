@@ -36,7 +36,7 @@ function hexToRgb(hex: string): [number, number, number] {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-function mixHex(a: string, b: string, t: number): string {
+export function mixHex(a: string, b: string, t: number): string {
   const [ar, ag, ab] = hexToRgb(a);
   const [br, bg, bb] = hexToRgb(b);
   const ch = (x: number, y: number) => Math.round(x + (y - x) * t).toString(16).padStart(2, '0');
@@ -48,7 +48,7 @@ function rgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-async function loadAvatarBitmap(
+export async function loadAvatarBitmap(
   singer: TonightCardOptions['singer'],
   signal?: AbortSignal
 ): Promise<ImageBitmap | null> {
@@ -84,7 +84,7 @@ async function waitForCardFonts(title: string, subtitle: string, tracks: Tonight
   await Promise.race([Promise.all(jobs), new Promise((resolve) => setTimeout(resolve, 1400))]);
 }
 
-function fitText(
+export function fitText(
   ctx: CanvasRenderingContext2D,
   text: string,
   maxWidth: number,
@@ -161,7 +161,7 @@ function drawCrispQr(
   ctx.restore();
 }
 
-function drawAvatar(
+export function drawAvatar(
   ctx: CanvasRenderingContext2D,
   singer: TonightCardOptions['singer'],
   bitmap: ImageBitmap | null,

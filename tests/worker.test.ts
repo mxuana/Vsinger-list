@@ -1,3 +1,4 @@
+import './songbook.test';
 import { crimsonRoutesUI, directoryUI, viewerUI, loginUI, newFeaturesUI } from './ui';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
