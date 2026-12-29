@@ -15,6 +15,8 @@ import {
   EyeOff,
   ChevronDown,
   Check,
+  Disc3,
+  ListChecks,
 } from 'lucide-react';
 import { BiliBadgeType, SongItem } from './types';
 import { useCatalog } from './useCatalog';
@@ -24,18 +26,65 @@ import { formatSongCommand, getUniversalGiftSignature, matchesPrice, songBadges 
 import { getStyleDotColor } from '../shared/styles';
 import { copyToClipboard } from '../shared/clipboard';
 import { isAsciiInitialsQuery, matchesPinyinSlots, toPinyinSlots, type PinyinSlots } from '../shared/pinyin';
+import { parseObsLayout, type ObsLayout } from '../shared/liveStage';
+import { parseMixHash } from '../shared/mixLink';
+import { parseTrioQuery } from '../shared/trio';
 import { BILI_BADGE_META } from './components/BiliBadge';
 import { PosterExporterModal } from './components/PosterExporterModal';
 import { QrShareModal } from './components/QrShareModal';
-import { ObsWidget, type ObsLayout } from './components/ObsWidget';
+import { ObsWidget } from './components/ObsWidget';
 import { WishModal } from './components/WishModal';
 import { RandomPickModal } from './components/RandomPickModal';
+import { useMix } from './components/mix/useMix';
+import { MixDock } from './components/mix/MixDock';
+import { MixDrawer } from './components/mix/MixDrawer';
+import { MixBanner, type ActiveViewerIntent } from './components/mix/MixBanner';
+import { MatchDialog } from './components/mix/MatchDialog';
+import './components/mix/mix.css';
 import { canonicalSlug, hostSlug, isViewerSlug, singerSlug, songbookUrl } from '../shared/singerUrl';
 import { DIRECTORY } from './data/profiles';
 import { getSignatureMark, SINGER_PRESENTATION } from './data/presentation';
 
 type ViewMode = 'length' | 'style';
 type FilterMode = BiliBadgeType | 'free' | 'new' | 'featured' | 'recent' | null;
+
+export type ViewerIntent =
+  | {
+      kind: 'mix';
+      singerId: string;
+      ids: string[];
+      note: string;
+    }
+  | {
+      kind: 'trio';
+      singerId: string;
+      slot: number;
+      ids: string[];
+    }
+  | { kind: 'poster' }
+  | null;
+
+interface ViewerRoute {
+  slug: string;
+  lockedByHost: boolean;
+  obsLayout: ObsLayout | null;
+  intent: ViewerIntent;
+}
+
+function parseViewerIntent(params: URLSearchParams, hash: string): ViewerIntent {
+  const mix = parseMixHash(hash);
+  if (mix) {
+    return { kind: 'mix', singerId: mix.singerId, ids: mix.ids, note: mix.note };
+  }
+  const trio = parseTrioQuery(params.get('trio'));
+  if (trio) {
+    return { kind: 'trio', singerId: trio.singerId, slot: trio.slot, ids: trio.ids };
+  }
+  if (hash.trim() === '#poster=1') {
+    return { kind: 'poster' };
+  }
+  return null;
+}
 
 function readSeenSongIds(singerId: string): Set<string> | null {
   try {
@@ -62,15 +111,20 @@ function writeSeenSongIds(singerId: string, songs: SongItem[]) {
   }
 }
 
-function resolveSingerFromLocation() {
+function resolveSingerFromLocation(): ViewerRoute | null {
   const params = new URLSearchParams(location.search);
-  const obsLayout: ObsLayout = params.get('layout') === 'compact' ? 'compact' : 'card';
+  const obsLayout = parseObsLayout(params.get('layout'));
   const segments = location.pathname.split('/').filter(Boolean);
 
   const host = hostSlug(location.hostname);
   if (host !== null) {
     const isObs = segments.length === 1 && segments[0].toLowerCase() === 'obs';
-    return { slug: host, lockedByHost: true, obsLayout: isObs ? obsLayout : null };
+    return {
+      slug: host,
+      lockedByHost: true,
+      obsLayout: isObs ? obsLayout : null,
+      intent: isObs ? null : parseViewerIntent(params, location.hash),
+    };
   }
 
   const candidates = [
@@ -87,7 +141,12 @@ function resolveSingerFromLocation() {
         segments.length === 2 &&
         canonicalSlug(segments[0]) === slug &&
         segments[1].toLowerCase() === 'obs';
-      return { slug, lockedByHost: false, obsLayout: isObs ? obsLayout : null };
+      return {
+        slug,
+        lockedByHost: false,
+        obsLayout: isObs ? obsLayout : null,
+        intent: isObs ? null : parseViewerIntent(params, location.hash),
+      };
     }
   }
   return null;
@@ -205,11 +264,18 @@ function useSafeReducedMotion() {
 }
 
 export function App() {
-  const [route, setRoute] = useState(resolveSingerFromLocation);
+  const [route, setRoute] = useState<ViewerRoute | null>(resolveSingerFromLocation);
+  const [intentSeq, setIntentSeq] = useState(0);
   const reducedMotion = useSafeReducedMotion();
 
   useEffect(() => {
-    const onUrlChange = () => setRoute(resolveSingerFromLocation());
+    const onUrlChange = () => {
+      const next = resolveSingerFromLocation();
+      setRoute(next);
+      if (next?.intent) {
+        setIntentSeq((n) => n + 1);
+      }
+    };
     window.addEventListener('popstate', onUrlChange);
     window.addEventListener('hashchange', onUrlChange);
     return () => {
@@ -224,7 +290,7 @@ export function App() {
         <SingerDirectory
           onOpenSinger={(slug) => {
             window.history.pushState(null, '', '/' + slug);
-            setRoute({ slug, lockedByHost: false, obsLayout: null });
+            setRoute({ slug, lockedByHost: false, obsLayout: null, intent: null });
           }}
         />
       </MotionConfig>
@@ -244,7 +310,14 @@ export function App() {
   }
   return (
     <MotionConfig reducedMotion={reducedMotion ? 'always' : 'never'}>
-      <Songbook key={route.slug} slug={route.slug} lockedByHost={route.lockedByHost} reducedMotion={reducedMotion} />
+      <Songbook
+        key={route.slug}
+        slug={route.slug}
+        lockedByHost={route.lockedByHost}
+        initialIntent={route.intent}
+        intentSeq={intentSeq}
+        reducedMotion={reducedMotion}
+      />
     </MotionConfig>
   );
 }
@@ -258,7 +331,7 @@ function ObsWidgetPage({
   lockedByHost: boolean;
   layout: ObsLayout;
 }) {
-  const { singer, volume } = useCatalog(slug, lockedByHost);
+  const { singer, volume, version, refresh } = useCatalog(slug, lockedByHost);
   if (!singer) return null;
   return (
     <ObsWidget
@@ -267,6 +340,8 @@ function ObsWidgetPage({
       url={songbookUrl(singer.id, slug)}
       layout={layout}
       standalone
+      catalogVersion={version}
+      onCatalogMismatch={refresh}
     />
   );
 }
@@ -274,10 +349,14 @@ function ObsWidgetPage({
 function Songbook({
   slug,
   lockedByHost,
+  initialIntent,
+  intentSeq,
   reducedMotion,
 }: {
   slug: string;
   lockedByHost: boolean;
+  initialIntent: ViewerIntent;
+  intentSeq: number;
   reducedMotion: boolean;
 }) {
   const { singer, volume, ready } = useCatalog(slug, lockedByHost);
@@ -296,10 +375,33 @@ function Songbook({
   const [wishOpen, setWishOpen] = useState(false);
   const [wishPrefill, setWishPrefill] = useState('');
   const [randomOpen, setRandomOpen] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [mixDrawerOpen, setMixDrawerOpen] = useState(false);
+  const [matchOpen, setMatchOpen] = useState(false);
+  const [activeIntent, setActiveIntent] = useState<ActiveViewerIntent | null>(null);
+  const handledIntentRef = useRef<string>('');
   const [giftPref, setGiftPref] = useState<'hide' | 'show' | null>(null);
   const [giftMenuOpen, setGiftMenuOpen] = useState(false);
   const [activeChapter, setActiveChapter] = useState('');
   const [tocOpen, setTocOpen] = useState(false);
+
+  const mix = useMix(singer?.id ?? '', singer?.songs ?? []);
+
+  // Capture & validate deep-link intent once singer catalog is ready (never crosses singers)
+  useEffect(() => {
+    if (!singer || !initialIntent) return;
+    const key = `${singer.id}:${intentSeq}:${initialIntent.kind}`;
+    if (handledIntentRef.current === key) return;
+    handledIntentRef.current = key;
+
+    if (initialIntent.kind === 'poster') {
+      setPosterOpen(true);
+      return;
+    }
+    if (initialIntent.singerId === singer.id) {
+      setActiveIntent(initialIntent);
+    }
+  }, [singer, initialIntent, intentSeq]);
 
   // Refs for zero-re-render DOM FX (shared glass-key glider, needle progress bar, flip-side anchor)
   const gridRef = useRef<HTMLDivElement | null>(null);
@@ -365,11 +467,14 @@ function Songbook({
         st.raf = 0;
         const row = st.row;
         const g = gliderRef.current;
-        if (!row || !g) return;
-        const x = row.offsetLeft;
-        const y = row.offsetTop;
-        const w = row.offsetWidth;
-        const h = row.offsetHeight;
+        const grid = gridRef.current;
+        if (!row || !g || !grid) return;
+        const rowRect = row.getBoundingClientRect();
+        const gridRect = grid.getBoundingClientRect();
+        const x = rowRect.left - gridRect.left;
+        const y = rowRect.top - gridRect.top;
+        const w = rowRect.width;
+        const h = rowRect.height;
         const jump = Math.hypot(x - st.x, y - st.y);
         const snap = reducedMotion || !st.visible || jump > 360;
         g.style.transition = snap
@@ -448,7 +553,7 @@ function Songbook({
     if (location.pathname !== path || location.search || location.hash) {
       window.history.replaceState(null, '', path);
     }
-  }, [singer, lockedByHost, slug]);
+  }, [singer, lockedByHost, slug, intentSeq]);
 
   useEffect(() => {
     let raf = 0;
@@ -787,6 +892,41 @@ function Songbook({
     window.scrollTo({ top: targetTop, behavior: reducedMotion ? 'auto' : 'smooth' });
   }, [reducedMotion]);
 
+  const handleToggleMix = useCallback(
+    (song: SongItem) => {
+      const action = mix.toggle(song.id);
+      if (action === 'added') {
+        showToast(`已将《${song.title}》收入待点夹`);
+      } else if (action === 'removed') {
+        showToast(`已从待点夹移出《${song.title}》`);
+      } else {
+        showToast('待点夹最多收藏 12 首，可先打开清理后再添加');
+      }
+    },
+    [mix, showToast]
+  );
+
+  const handleImportToMix = useCallback(
+    (songIds: readonly string[], adoptNote?: string) => {
+      const { added, overflow, skippedExisting } = mix.addMany(songIds, adoptNote);
+      if (added > 0 && overflow > 0) {
+        showToast(`已导入 ${added} 首到待点夹，达到 12 首上限，另有 ${overflow} 首未导入`);
+      } else if (added > 0) {
+        showToast(`已导入 ${added} 首到待点夹`);
+      } else if (overflow > 0) {
+        showToast(`待点夹已满 12 首，另有 ${overflow} 首未能导入`);
+      } else if (skippedExisting > 0) {
+        showToast('这些曲目已在你的待点夹中');
+      }
+    },
+    [mix, showToast]
+  );
+
+  const highlightedIntentIds = useMemo(() => {
+    if (!activeIntent) return new Set<string>();
+    return new Set(activeIntent.ids);
+  }, [activeIntent]);
+
   const handleRandomPick = () => {
     if (filteredSongs.length === 0 || !singer) {
       showToast('当前筛选下没有可抽取的曲目');
@@ -809,7 +949,7 @@ function Songbook({
     : 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,240px),1fr))] gap-x-4 gap-y-0.5 sm:gap-x-5';
 
   return (
-    <div className="relative min-h-screen w-full transition-colors duration-[650ms]">
+    <div className="relative min-h-screen w-full overflow-x-clip transition-colors duration-[650ms]">
       {/* ================= ZERO-BLUR GPU-FRIENDLY AMBIENT WATERCOLOR WASH ================= */}
       <div
         aria-hidden="true"
@@ -828,7 +968,7 @@ function Songbook({
         singer={singer}
         presentation={presentation}
         reducedMotion={reducedMotion}
-        pauseMedia={qrOpen || posterOpen || randomOpen || wishOpen}
+        pauseMedia={qrOpen || posterOpen || randomOpen || wishOpen || mixDrawerOpen || matchOpen}
         topBar={
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-[11px] tracking-[0.2em] text-[var(--text-secondary)] uppercase select-none">
@@ -978,8 +1118,8 @@ function Songbook({
             )}
           </div>
 
-          <div className="flex w-full items-center gap-2 sm:w-auto sm:gap-5">
-            <label className="relative flex min-w-0 flex-1 items-center rounded-full bg-black/[0.04] px-2.5 py-1 transition-colors duration-150 focus-within:bg-white focus-within:ring-1 focus-within:ring-[var(--accent)]/40 sm:w-52 sm:flex-initial sm:px-3">
+          <div className="flex w-full flex-wrap items-center gap-x-2.5 gap-y-1.5 sm:w-auto sm:flex-nowrap sm:gap-5">
+            <label className="relative flex min-w-[120px] flex-1 items-center rounded-full bg-black/[0.04] px-2.5 py-1 transition-colors duration-150 focus-within:bg-white focus-within:ring-1 focus-within:ring-[var(--accent)]/40 sm:w-52 sm:flex-initial sm:px-3">
               <Search className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" />
               <input
                 type="text"
@@ -1013,6 +1153,17 @@ function Songbook({
             <button
               type="button"
               aria-haspopup="dialog"
+              onClick={() => setMatchOpen(true)}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 text-[13px] text-[var(--text-primary)] transition-colors duration-150 hover:text-[var(--accent)] active:scale-[0.97]"
+              title="粘贴你的歌单，看看和主播有多少共同曲目"
+            >
+              <Disc3 className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">歌单碰一碰</span>
+            </button>
+
+            <button
+              type="button"
+              aria-haspopup="dialog"
               disabled={filteredSongs.length === 0}
               onClick={handleRandomPick}
               className="inline-flex cursor-pointer items-center gap-1.5 text-[13px] text-[var(--text-primary)] transition-colors duration-150 hover:text-[var(--accent)] active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40"
@@ -1024,7 +1175,7 @@ function Songbook({
             <button
               type="button"
               onClick={() => setPosterOpen(true)}
-              className="inline-flex cursor-pointer items-center gap-1.5 text-[13px] font-medium transition-opacity duration-150 hover:opacity-75 active:scale-[0.97]"
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-[12px] font-medium whitespace-nowrap transition-opacity duration-150 hover:opacity-75 active:scale-[0.97] sm:gap-1.5 sm:text-[13px]"
               style={{ color: singer.theme.accent }}
             >
               <ImageDown className="h-3.5 w-3.5" />
@@ -1034,7 +1185,7 @@ function Songbook({
               type="button"
               aria-haspopup="dialog"
               onClick={() => setQrOpen(true)}
-              className="inline-flex cursor-pointer items-center gap-1.5 text-[13px] font-medium transition-opacity duration-150 hover:opacity-75 active:scale-[0.97]"
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-[12px] font-medium whitespace-nowrap transition-opacity duration-150 hover:opacity-75 active:scale-[0.97] sm:gap-1.5 sm:text-[13px]"
               style={{ color: singer.theme.accent }}
             >
               <QrCode className="h-3.5 w-3.5" />
@@ -1095,6 +1246,18 @@ function Songbook({
 
       {/* ================= TACTILE FILTERS ================= */}
       <section className="relative z-10 mx-auto max-w-[1160px] px-5 pt-2 sm:px-8">
+        {activeIntent && (
+          <MixBanner
+            singer={singer}
+            intent={activeIntent}
+            mixIdSet={mix.idSet}
+            onCopySong={handleCopySong}
+            onImportMix={(songs, note) => handleImportToMix(songs.map((s) => s.id), note)}
+            onToggleMix={handleToggleMix}
+            onDismiss={() => setActiveIntent(null)}
+          />
+        )}
+
         {recentAddedIds.size > 0 && (
           <div
             role="status"
@@ -1302,17 +1465,33 @@ function Songbook({
             </button>
           )}
 
-          {activeSingerBadges.length > 0 && (
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-1 sm:gap-1.5">
             <button
               type="button"
-              aria-pressed={hideGiftIcons}
-              onClick={toggleGiftIcons}
-              className="ml-auto inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] text-[var(--text-secondary)] transition-colors duration-150 hover:bg-black/[0.04] hover:text-[var(--text-primary)] active:scale-[0.97]"
+              aria-pressed={picking}
+              onClick={() => setPicking((v) => !v)}
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2 py-1 text-[11.5px] font-medium whitespace-nowrap transition-colors duration-150 active:scale-[0.97] sm:px-2.5"
+              style={{
+                backgroundColor: picking ? singer.theme.accent : 'transparent',
+                color: picking ? '#FFFFFF' : 'var(--text-secondary)',
+              }}
             >
-              {hideGiftIcons ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-              <span>{hideGiftIcons ? '显示礼物图标' : '隐藏礼物图标'}</span>
+              <ListChecks className="h-3.5 w-3.5" />
+              <span>{picking ? '完成挑歌' : '挑歌做磁带'}</span>
             </button>
-          )}
+
+            {activeSingerBadges.length > 0 && (
+              <button
+                type="button"
+                aria-pressed={hideGiftIcons}
+                onClick={toggleGiftIcons}
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2 py-1 text-[11.5px] whitespace-nowrap text-[var(--text-secondary)] transition-colors duration-150 hover:bg-black/[0.04] hover:text-[var(--text-primary)] active:scale-[0.97] sm:px-2.5"
+              >
+                {hideGiftIcons ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                <span>{hideGiftIcons ? '显示礼物图标' : '隐藏礼物图标'}</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {activeSingerBadges.length > 0 && hideGiftIcons && universalGiftSignature && (
@@ -1407,13 +1586,16 @@ function Songbook({
                   accent={singer.theme.accent}
                   accentSoft={singer.theme.accentSoft}
                   artistTint={singer.theme.artistTint}
-                  isHighlighted={false}
+                  isHighlighted={highlightedIntentIds.has(item.song.id)}
                   isLastCopied={lastCopiedId === item.song.id}
                   markKind={getSignatureMark(singer.id)}
                   highlightQuery={deferredQuery.trim()}
                   hideGiftIcons={hideGiftIcons}
                   universalGiftSignature={universalGiftSignature}
+                  inMix={mix.idSet.has(item.song.id)}
+                  pickEnabled={picking}
                   onSelect={handleCopySong}
+                  onToggleMix={handleToggleMix}
                 />
               )
             )}
@@ -1426,7 +1608,41 @@ function Songbook({
         DAYLIGHT RECORD · {singer.name} · {singer.theme.seasonLabel}
       </footer>
 
-      {/* ================= MODALS ================= */}
+      {/* ================= FLOATING MIX DOCK & MODALS ================= */}
+      <MixDock
+        count={mix.count}
+        requestedCount={mix.requestedCount}
+        accent={singer.theme.accent}
+        accentSoft={singer.theme.accentSoft}
+        onOpen={() => setMixDrawerOpen(true)}
+      />
+      <MixDrawer
+        open={mixDrawerOpen}
+        singer={singer}
+        slug={slug}
+        volume={volume}
+        items={mix.resolvedEntries}
+        note={mix.note}
+        onClose={() => setMixDrawerOpen(false)}
+        onMove={mix.move}
+        onRemove={mix.remove}
+        onToggleRequested={mix.toggleRequested}
+        onChangeNote={mix.setNote}
+        onClear={mix.clear}
+        onNotify={showToast}
+      />
+      <MatchDialog
+        open={matchOpen}
+        singer={singer}
+        slug={slug}
+        volume={volume}
+        onClose={() => setMatchOpen(false)}
+        onImportToMix={(ids) => {
+          handleImportToMix(ids);
+          setMatchOpen(false);
+        }}
+        onNotify={showToast}
+      />
       {qrOpen && <QrShareModal singer={singer} volume={volume} onClose={() => setQrOpen(false)} />}
       <RandomPickModal
         open={randomOpen}
@@ -1467,7 +1683,9 @@ function Songbook({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 6, scale: 0.98 }}
             transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
-            className="fixed bottom-6 left-1/2 z-50 flex max-w-[92vw] -translate-x-1/2 items-center gap-2.5 rounded-full bg-white/94 px-4 py-2 text-[13px] text-[var(--text-primary)] shadow-[0_14px_34px_rgba(35,40,52,0.14)] ring-1 ring-black/8 backdrop-blur-md"
+            className={`fixed left-1/2 z-50 flex max-w-[92vw] -translate-x-1/2 items-center gap-2.5 rounded-full bg-white/94 px-4 py-2 text-[13px] text-[var(--text-primary)] shadow-[0_14px_34px_rgba(35,40,52,0.14)] ring-1 ring-black/8 backdrop-blur-md ${
+              mix.count > 0 ? 'bottom-20' : 'bottom-6'
+            }`}
           >
             {toast.kind === 'song' && (
               <span

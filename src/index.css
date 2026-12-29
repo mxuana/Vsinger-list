@@ -48,6 +48,7 @@ body {
 .song-cell-opt {
   content-visibility: auto;
   contain-intrinsic-size: auto 44px;
+  overflow: visible;
 }
 
 .song-row {

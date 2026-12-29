@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { transformWithEsbuild } from 'vite';
 import { SINGERS } from '../src/data/singers';
 
-async function until(condition: () => unknown, message: string) {
+export async function until(condition: () => unknown, message: string) {
   for (let i = 0; i < 160; i++) {
     if (condition()) return;
     await delay(30);
@@ -100,7 +100,7 @@ export async function loginUI(mf: any, credential: { url: string; password: stri
 }
 
 // JSDOM's eval cannot import ESM. Keep dynamic imports lazy and execute the real built chunks.
-async function runViewer(w: JSDOM['window']) {
+export async function runViewer(w: JSDOM['window']) {
   const files = readdirSync('dist/assets').filter((name) => name.endsWith('.js'));
   const code = new Map<string, string>();
   for (const file of files) {

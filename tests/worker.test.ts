@@ -1,4 +1,10 @@
 import './songbook.test';
+import './stageAlgorithms.test';
+import './stage.test';
+import './mix.test';
+import './mixUI.test';
+import './obs.test';
+import './obsUI.test';
 import { crimsonRoutesUI, directoryUI, viewerUI, loginUI, newFeaturesUI } from './ui';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -108,6 +114,7 @@ before(async () => {
   await query(readFileSync('migrations/0001_init.sql', 'utf8'));
   await query(readFileSync('migrations/0002_retention.sql', 'utf8'));
   await query(readFileSync('migrations/0003_wishes.sql', 'utf8'));
+  await query(readFileSync('migrations/0004_live_stage.sql', 'utf8'));
   const seed = catalogSQL();
   assert.ok(seed.split('\n').every((line) => Buffer.byteLength(line) < 100000));
   await query(seed);
@@ -542,7 +549,7 @@ test('admin publishes full 1004-song catalog, creates singer, resets password, r
 test('admin deletes only the named singer atomically, preserves root and cannot delete the last singer', async () => {
   const instance = new Miniflare(convertV4MiniflareOptions({ ...fixture, d1Databases: ['DB'] }));
   try {
-    for (const migration of ['0001_init', '0002_retention', '0003_wishes'])
+    for (const migration of ['0001_init', '0002_retention', '0003_wishes', '0004_live_stage'])
       await query(readFileSync('migrations/' + migration + '.sql', 'utf8'), instance);
     await query(catalogSQL(), instance);
     // Root deliberately shares the host of a singer who will be deleted.
@@ -629,7 +636,7 @@ test('subdomain HTML injects per-singer OpenGraph metadata and escapes HTML safe
     })
   );
   try {
-    for (const m of ['0001_init', '0002_retention', '0003_wishes'])
+    for (const m of ['0001_init', '0002_retention', '0003_wishes', '0004_live_stage'])
       await query(readFileSync('migrations/' + m + '.sql', 'utf8'), htmlInstance);
     await query(catalogSQL(), htmlInstance);
     const res = await htmlInstance.dispatchFetch('https://linsuyue.vsinglist.top/');

@@ -25,8 +25,10 @@ import { PRESET_THEMES } from '../shared/themes';
 import { DossierEditor } from './DossierEditor';
 import { Modal, Songs } from './Songs';
 import { QrShareModal } from '../src/components/QrShareModal';
-import { ObsWidget, type ObsLayout } from '../src/components/ObsWidget';
 import { songbookUrl } from '../shared/singerUrl';
+import { addedSongs } from '../shared/releaseDiff';
+import { Toolbox, type ToolboxSection } from './tools/Toolbox';
+import type { JustPublishedDiff } from './tools/ReleaseReport';
 import './style.css';
 
 type Singer = { id: string; name: string; slug: string };
@@ -56,7 +58,12 @@ type WishRow = {
   updated_at: number;
 };
 type Credentials = { url?: string; password?: string; id?: string };
-type ToastState = { text: string; kind: 'ok' | 'err'; canUndo?: boolean } | null;
+type ToastState = {
+  text: string;
+  kind: 'ok' | 'err';
+  canUndo?: boolean;
+  action?: { label: string; onClick: () => void };
+} | null;
 type SavedDraft = { baseVersion: number; savedAt: number; profile: SingerProfile };
 type ChangeSummary = {
   added: SongItem[];
@@ -183,7 +190,7 @@ function formatClock(ms: number) {
 }
 
 const challenge = document.querySelector<HTMLMetaElement>('meta[name=challenge]')!.content;
-const pages = ['歌单', '歌手资料', '想听许愿', '历史快照', '修改密码', '总管理员'];
+const pages = ['歌单', '歌手资料', '想听许愿', '历史快照', '修改密码', '总管理员', '工具箱'];
 const date = (stamp: number) => new Date(stamp * 1000).toLocaleString('zh-CN', { hour12: false });
 let csrf = challenge;
 
@@ -407,9 +414,8 @@ function App() {
   const [copiedSecret, setCopiedSecret] = useState('');
   const [moreOpen, setMoreOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
-  const [obsOpen, setObsOpen] = useState(false);
-  const [obsLayout, setObsLayout] = useState<ObsLayout>('card');
-  const [obsCopied, setObsCopied] = useState<'idle' | 'done' | 'fail'>('idle');
+  const [toolSection, setToolSection] = useState<ToolboxSection>('overview');
+  const [justPublished, setJustPublished] = useState<JustPublishedDiff | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Singer>();
   const [confirmName, setConfirmName] = useState('');
   const [dockHeight, setDockHeight] = useState(0);
@@ -428,17 +434,28 @@ function App() {
   const prefix = profile ? base(profile.id) : '';
   const discard = () => !dirty || confirm('当前草稿还没有发布，确定放弃修改？');
 
-  const notify = useCallback((text: string, kind: 'ok' | 'err' = 'ok', canUndo = false) => {
-    window.clearTimeout(toastTimerRef.current);
-    if (!text) {
-      setToast(null);
-      return;
-    }
-    setToast({ text, kind, canUndo });
-    if (kind === 'ok') {
-      toastTimerRef.current = window.setTimeout(() => setToast(null), canUndo ? 5000 : 2600);
-    }
-  }, []);
+  const notify = useCallback(
+    (
+      text: string,
+      kind: 'ok' | 'err' = 'ok',
+      canUndo = false,
+      action?: { label: string; onClick: () => void }
+    ) => {
+      window.clearTimeout(toastTimerRef.current);
+      if (!text) {
+        setToast(null);
+        return;
+      }
+      setToast({ text, kind, canUndo, action });
+      if (kind === 'ok') {
+        toastTimerRef.current = window.setTimeout(
+          () => setToast(null),
+          action ? 8000 : canUndo ? 5000 : 2600
+        );
+      }
+    },
+    []
+  );
 
   async function run(work: () => Promise<void>, opts?: { isPublish?: boolean }) {
     if (busyRef.current) return;
@@ -478,6 +495,8 @@ function App() {
     if (dropLocalDraft) clearDraft(result.profile.id);
     syncLoadedRecord(result);
     setPage(0);
+    setToolSection('overview');
+    setJustPublished(null);
     setPreview(undefined);
     setMoreOpen(false);
   }
@@ -563,8 +582,10 @@ function App() {
     setConfirmPublishOpen(false);
     void run(
       async () => {
+        const prevPublished = serverProfile;
+        const prevVersion = record!.version;
         const next = await api<RecordData>(prefix + (version ? 'restore' : 'profile'), {
-          expectedVersion: record!.version,
+          expectedVersion: prevVersion,
           ...(version ? { version } : { profile }),
         });
         clearDraft(next.profile.id);
@@ -575,7 +596,31 @@ function App() {
         undoRef.current = null;
         setPreview(undefined);
         setSingers((prev) => prev.map((s) => (s.id === next.profile.id ? { ...s, name: next.profile.name } : s)));
-        notify('已发布到线上 · v' + next.version);
+        const newlyAdded = prevPublished ? addedSongs(prevPublished.songs, next.profile.songs) : [];
+        if (newlyAdded.length > 0) {
+          setJustPublished({
+            singerId: next.profile.id,
+            fromVersion: prevVersion,
+            toVersion: next.version,
+            added: newlyAdded,
+          });
+          notify(
+            `已发布到线上 · v${next.version} · 新增 ${newlyAdded.length} 首`,
+            'ok',
+            false,
+            {
+              label: '制作上新战报',
+              onClick: () => {
+                setToolSection('release');
+                setPage(6);
+                notify('');
+              },
+            }
+          );
+        } else {
+          setJustPublished(null);
+          notify('已发布到线上 · v' + next.version);
+        }
         if (page === 3) setEvents(await api(prefix + 'history'));
       },
       { isPublish: true }
@@ -590,6 +635,7 @@ function App() {
     }
     if (index === 3 || index === 5)
       setEvents(await api<EventRow[]>(index === 3 ? prefix + 'history' : 'admin/audit'));
+    if (index === 6 && page !== 6) setToolSection('overview');
     setPage(index);
   }
 
@@ -690,6 +736,16 @@ function App() {
       {toast && (
         <div role="status" className={'notice' + (toast.kind === 'err' ? ' err' : '')}>
           <span>{toast.text}</span>
+          {toast.action && (
+            <button
+              type="button"
+              className="btn primary sm"
+              disabled={busy}
+              onClick={toast.action.onClick}
+            >
+              {toast.action.label}
+            </button>
+          )}
           {toast.canUndo && undoRef.current && (
             <button type="button" className="btn sm" disabled={busy} onClick={handleUndo}>
               撤销
@@ -790,10 +846,9 @@ function App() {
                 <button
                   type="button"
                   className="btn"
-                  aria-haspopup="dialog"
                   onClick={() => {
-                    setObsCopied('idle');
-                    setObsOpen(true);
+                    setToolSection('obs');
+                    setPage(6);
                   }}
                 >
                   <Monitor />
@@ -860,15 +915,15 @@ function App() {
           <div className="stickyNav">
             <div className="container stickyInner">
               <nav className="tabs">
-                {pages.slice(0, admin ? 6 : 5).map((name, i) => (
+                {(admin ? [0, 1, 2, 3, 4, 5, 6] : [0, 1, 2, 3, 4, 6]).map((i) => (
                   <button
-                    key={name}
+                    key={pages[i]}
                     type="button"
                     className="tabBtn"
                     aria-pressed={page === i}
                     onClick={() => void run(() => open(i))}
                   >
-                    {name}
+                    {pages[i]}
                   </button>
                 ))}
               </nav>
@@ -877,6 +932,40 @@ function App() {
 
           {/* Layer 3: Main Workspace Content */}
           <div className="container contentArea">
+            {justPublished &&
+              justPublished.singerId === profile.id &&
+              justPublished.added.length > 0 &&
+              page !== 6 && (
+                <div className="draftBanner releaseBanner" role="status">
+                  <div>
+                    <strong>
+                      v{justPublished.toVersion} 已发布 · 新增 {justPublished.added.length} 首曲目
+                    </strong>
+                    <small>
+                      可直接生成「新歌到货」封面、分页新歌单与动态宣传文案 ZIP。
+                    </small>
+                  </div>
+                  <div className="row">
+                    <button
+                      type="button"
+                      className="btn primary sm"
+                      onClick={() => {
+                        setToolSection('release');
+                        setPage(6);
+                      }}
+                    >
+                      新增 {justPublished.added.length} 首 · 制作上新战报
+                    </button>
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      onClick={() => setJustPublished(null)}
+                    >
+                      稍后再说
+                    </button>
+                  </div>
+                </div>
+              )}
             {recoverableDraft && (
               <div className="draftBanner" role="status">
                 <div>
@@ -1189,6 +1278,28 @@ function App() {
                 </div>
               </section>
             )}
+            {page === 6 && serverProfile && (
+              <Toolbox
+                publishedProfile={serverProfile}
+                publishedVersion={record.version}
+                volume={record.volume}
+                shareUrl={songbookUrl(serverProfile.id, record.slug)}
+                apiPrefix={prefix}
+                dirty={dirty}
+                canSyncStage={
+                  !admin &&
+                  identity.role === 'singer' &&
+                  identity.singerId === serverProfile.id
+                }
+                getCsrf={() => csrf}
+                requestAvatar={requestAvatar}
+                section={toolSection}
+                justPublished={justPublished}
+                onSelectSection={setToolSection}
+                onOpenQr={() => setQrOpen(true)}
+                onNotify={(msg, kind) => notify(msg, kind)}
+              />
+            )}
           </div>
         </div>
       )}
@@ -1223,83 +1334,15 @@ function App() {
           </form>
         </Modal>
       )}
-      {qrOpen && profile && (
+      {qrOpen && record && (serverProfile ?? profile) && (
         <QrShareModal
-          singer={profile}
-          url={songbookUrl(profile.id, record.slug)}
+          singer={serverProfile ?? profile!}
+          url={songbookUrl((serverProfile ?? profile!).id, record.slug)}
           volume={record.volume}
           requestAvatar={requestAvatar}
           onClose={() => setQrOpen(false)}
         />
       )}
-      {obsOpen && profile && (() => {
-        const obsBase = songbookUrl(profile.id, record.slug) + '/obs';
-        const obsUrl = obsLayout === 'compact' ? obsBase + '?layout=compact' : obsBase;
-        const sizeHint = obsLayout === 'compact' ? '宽 276 × 高 360' : '宽 524 × 高 210';
-        return (
-          <Modal title="OBS 透明水彩挂件" close={() => setObsOpen(false)}>
-            <p style={{ margin: 0 }}>
-              在 OBS 添加「浏览器」源并粘贴下方链接，背景自动透明，曲目与主题随歌单发布自动同步。
-            </p>
-            <div className="row" role="group" aria-label="OBS 挂件样式">
-              <button
-                type="button"
-                className="btn sm"
-                aria-pressed={obsLayout === 'card'}
-                onClick={() => {
-                  setObsLayout('card');
-                  setObsCopied('idle');
-                }}
-              >
-                横版水彩卡片（推荐）
-              </button>
-              <button
-                type="button"
-                className="btn sm"
-                aria-pressed={obsLayout === 'compact'}
-                onClick={() => {
-                  setObsLayout('compact');
-                  setObsCopied('idle');
-                }}
-              >
-                竖版角标挂件
-              </button>
-            </div>
-            <div className="obsPreviewStage">
-              <ObsWidget
-                singer={profile}
-                volume={record.volume}
-                url={songbookUrl(profile.id, record.slug)}
-                layout={obsLayout}
-                requestAvatar={requestAvatar}
-              />
-            </div>
-            <label className="field">
-              OBS 浏览器源地址（建议尺寸：{sizeHint}）
-              <div className="secretField">
-                <input readOnly value={obsUrl} onFocus={(e) => e.target.select()} />
-                <button
-                  type="button"
-                  className="btn primary sm"
-                  onClick={async (e) => {
-                    const dlg = e.currentTarget.closest('dialog');
-                    const ok = await copyToClipboard(obsUrl, dlg);
-                    setObsCopied(ok ? 'done' : 'fail');
-                  }}
-                >
-                  {obsCopied === 'done' ? <Check /> : <Copy />}
-                  {obsCopied === 'done' ? '已复制' : '复制地址'}
-                </button>
-              </div>
-            </label>
-            {obsCopied === 'fail' && (
-              <p className="loginError" role="alert">
-                自动复制失败，请手动全选上方地址复制
-              </p>
-            )}
-          </Modal>
-        );
-      })()}
       {confirmPublishOpen && profile && draftSummary && (
         <Modal
           title={'发布前变化摘要 · v' + record.version + ' → v' + (record.version + 1)}

@@ -1,22 +1,27 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { singerSlug, singerVolume } from '../shared/singerUrl';
 import { loadFallback } from './data/profiles';
 import type { SingerProfile } from './types';
 
 const POLL_MS = 150_000;
 const MIN_CHECK_MS = 20_000;
+const FORCE_COOLDOWN_MS = 3_000;
 const MAX_BACKOFF_MS = 600_000;
 
-type Catalog = { singer: SingerProfile | null; volume?: number };
+type Catalog = { singer: SingerProfile | null; volume?: number; version: string };
 
 export function useCatalog(slug: string, lockedByHost: boolean) {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const triggerRef = useRef<(() => void) | null>(null);
+
   useEffect(() => {
     const controller = new AbortController();
     const suffix = lockedByHost ? '' : '?slug=' + encodeURIComponent(slug);
     let version = '';
     let loading = false;
+    let pendingForce = false;
     let nextCheck = 0;
+    let nextForceAt = 0;
     let backoff = 0;
     let allowFallback = true;
 
@@ -34,13 +39,13 @@ export function useCatalog(slug: string, lockedByHost: boolean) {
       return response.json();
     }
 
-    async function refresh() {
+    async function fetchCatalog() {
       if (version) {
         const current = await read('/api/version');
         if (controller.signal.aborted) return;
         if (!current) return missing();
         if (!current.version) throw new Error();
-        if (current.version === version) return;
+        if (String(current.version) === version) return;
       }
       const data = await read('/api/catalog');
       if (controller.signal.aborted) return;
@@ -50,21 +55,34 @@ export function useCatalog(slug: string, lockedByHost: boolean) {
         !data.version || data.singers?.length !== 1 || !singer?.theme?.causticColors ||
         singerSlug(singer.id) !== slug || !Array.isArray(singer.songs)
       ) throw new Error();
-      version = data.version;
-      setCatalog({ singer, volume: data.volume ?? singerVolume(singer.id, 1) });
+      version = String(data.version);
+      setCatalog({ singer, volume: data.volume ?? singerVolume(singer.id, 1), version });
     }
 
     function missing() {
       version = '';
       allowFallback = false;
-      setCatalog({ singer: null });
+      setCatalog({ singer: null, version: '' });
     }
 
-    async function sync() {
-      if (document.visibilityState !== 'visible' || loading || controller.signal.aborted || Date.now() < nextCheck) return;
+    async function sync(force = false) {
+      if (controller.signal.aborted) return;
+      if (!force && document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (loading) {
+        if (force) pendingForce = true;
+        return;
+      }
+      if (force) {
+        if (now < nextForceAt) return;
+      } else if (now < nextCheck) {
+        return;
+      }
+
       loading = true;
+      pendingForce = false;
       try {
-        await refresh();
+        await fetchCatalog();
         backoff = 0;
       } catch {
         if (controller.signal.aborted) return;
@@ -74,24 +92,51 @@ export function useCatalog(slug: string, lockedByHost: boolean) {
           const singer = await loadFallback(slug).catch(() => null);
           if (controller.signal.aborted) return;
           allowFallback = !singer;
-          setCatalog({ singer, volume: singer ? singerVolume(singer.id, 1) : undefined });
+          setCatalog({ singer, volume: singer ? singerVolume(singer.id, 1) : undefined, version: '' });
         }
       } finally {
-        nextCheck = Date.now() + (backoff || MIN_CHECK_MS);
+        const doneAt = Date.now();
+        nextCheck = doneAt + (backoff || MIN_CHECK_MS);
+        nextForceAt = doneAt + (backoff || FORCE_COOLDOWN_MS);
         loading = false;
+      }
+
+      if (pendingForce && !controller.signal.aborted && !backoff) {
+        pendingForce = false;
+        if (Date.now() >= nextForceAt) {
+          void sync(true);
+        }
       }
     }
 
-    void sync();
-    const timer = window.setInterval(sync, POLL_MS);
-    document.addEventListener('visibilitychange', sync);
-    window.addEventListener('focus', sync);
+    const onPassive = () => sync(false);
+
+    triggerRef.current = () => {
+      void sync(true);
+    };
+
+    void sync(false);
+    const timer = window.setInterval(onPassive, POLL_MS);
+    document.addEventListener('visibilitychange', onPassive);
+    window.addEventListener('focus', onPassive);
     return () => {
+      triggerRef.current = null;
       controller.abort();
       window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', sync);
-      window.removeEventListener('focus', sync);
+      document.removeEventListener('visibilitychange', onPassive);
+      window.removeEventListener('focus', onPassive);
     };
   }, [slug, lockedByHost]);
-  return { singer: catalog?.singer ?? null, volume: catalog?.volume, ready: catalog !== null };
+
+  const refresh = useCallback(() => {
+    triggerRef.current?.();
+  }, []);
+
+  return {
+    singer: catalog?.singer ?? null,
+    volume: catalog?.volume,
+    ready: catalog !== null,
+    version: catalog?.version ?? '',
+    refresh,
+  };
 }

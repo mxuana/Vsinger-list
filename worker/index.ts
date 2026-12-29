@@ -7,6 +7,7 @@ import { blank, check, HttpError, normalize } from './profile';
 import { digest, hashPassword, randomKey } from './security';
 import { proxyAvatar } from './avatar';
 import { listStudioWishes, mutateStudioWish, submitPublicWish } from './wishes';
+import { readPrivateStage, readPublicStage, writeStage } from './stage';
 
 interface Env {
   DB?: D1Database;
@@ -153,6 +154,7 @@ async function deleteSinger(c: Context, user: Session, id: string, confirmName: 
     sql(`DELETE FROM accounts WHERE role='singer' AND singer_id=(${target})`, ...args),
     sql(`DELETE FROM singer_versions WHERE singer_id=(${target})`, ...args),
     sql(`DELETE FROM song_wishes WHERE singer_id=(${target})`, ...args),
+    sql(`DELETE FROM live_stage WHERE singer_id=(${target})`, ...args),
     sql(`INSERT INTO audit_logs(actor,action,target) SELECT ?,'删除主播',? WHERE EXISTS (${target})`,
       user.id, id, ...args),
     sql(`DELETE FROM singers WHERE id=(${target})`, ...args),
@@ -359,6 +361,19 @@ export default {
         }
         if (request.method === 'GET' && (path === '/api/catalog' || path === '/api/version')) {
           return await catalog(env.DB, url);
+        }
+        if (request.method === 'GET' && path === '/api/stage') {
+          check(env.DB, '暂时无法使用', 503);
+          return await readPublicStage(env.DB, url);
+        }
+        if ((request.method === 'GET' || request.method === 'PUT') && path === '/api/studio/stage') {
+          check(env.DB, '暂时无法使用', 503);
+          const c = context(request, env.DB);
+          const user = await c.session();
+          check(user, '登录已过期，请重新打开入口', 401);
+          return request.method === 'GET'
+            ? await readPrivateStage(c, user, url)
+            : await writeStage(request, c, user, url);
         }
         if (request.method === 'POST' && path === '/api/wishes') {
           check(env.DB, '暂时无法使用', 503);

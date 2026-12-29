@@ -1328,6 +1328,10 @@ dialog::backdrop {
   display: block;
   margin-top: 2px;
 }
+.releaseBanner {
+  background: rgba(232, 248, 240, 0.72);
+  border-color: rgba(29, 138, 94, 0.28);
+}
 
 .summaryStats {
   display: flex;
