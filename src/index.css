@@ -59,11 +59,11 @@ body {
   content: '';
   position: absolute;
   inset: 0;
-  border-radius: 12px;
-  background-color: var(--row-soft, rgba(98, 127, 206, 0.085));
+  border-radius: var(--sb-radius-key, 12px);
+  background-color: var(--row-soft);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 150ms cubic-bezier(0.23, 1, 0.32, 1);
+  transition: opacity 150ms var(--sb-ease-out);
 }
 
 /* Touch press wash (desktop hover is handled smoothly by the shared glass-key glider) */
@@ -76,28 +76,23 @@ body {
 
 @media (hover: hover) and (pointer: fine) {
   .song-row:hover .song-row-title {
-    color: var(--accent);
+    color: var(--sb-accent-ink);
   }
   .song-row:hover .song-row-dot {
     opacity: 0;
   }
 }
 
-.song-row:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
 .song-row[data-highlighted='true']::before,
 .song-row[data-anchored='true']::before {
   opacity: 1;
-  box-shadow: inset 0 0 0 1.5px var(--accent);
+  box-shadow: inset 0 0 0 1.5px var(--sb-accent-ink);
 }
 
 .song-row[data-highlighted='true'] .song-row-title,
 .song-row[data-anchored='true'] .song-row-title,
 .song-row[data-last-copied='true'] .song-row-title {
-  color: var(--accent);
+  color: var(--sb-accent-ink);
 }
 
 .song-row[data-highlighted='true'] .song-row-dot {
@@ -254,9 +249,9 @@ dialog.dossier[open]::backdrop {
   position: relative;
   overflow: hidden;
   border-radius: 8px;
-  background-color: rgba(35, 40, 52, 0.032);
-  border: 1px solid rgba(35, 40, 52, 0.055);
-  color: #4A5161;
+  background-color: color-mix(in srgb, var(--sb-accent) 5%, var(--sb-paper-light));
+  border: 1px solid var(--sb-line);
+  color: var(--sb-sub);
   transition: color 90ms linear, border-color 140ms ease;
 }
 
@@ -265,7 +260,7 @@ dialog.dossier[open]::backdrop {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background-color: var(--accent);
+  background-color: var(--sb-accent-ink);
   opacity: 0;
   pointer-events: none;
   transition: opacity 150ms ease-out;
@@ -274,7 +269,7 @@ dialog.dossier[open]::backdrop {
 .lottery-tile[data-lit='now'],
 .lottery-tile[data-lit='win'] {
   color: #ffffff;
-  border-color: var(--accent);
+  border-color: var(--sb-accent-ink);
 }
 
 .lottery-tile[data-lit='now']::before,
@@ -284,7 +279,7 @@ dialog.dossier[open]::backdrop {
 }
 
 .lottery-tile[data-lit='win'] {
-  box-shadow: 0 4px 16px color-mix(in srgb, var(--accent) 42%, transparent);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--sb-accent) 42%, transparent);
 }
 
 .lottery-tile[data-lit='trail1']::before {
@@ -298,6 +293,9 @@ dialog.dossier[open]::backdrop {
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+  body {
+    transition: none;
   }
   .cd-spin,
   .eq-bar,
@@ -338,83 +336,239 @@ html:has(.dossier[open]) {
   font-family: Georgia, 'Songti SC', SimSun, serif;
 }
 
-/* ==================== TANGYU DEDICATED AESTHETIC SYSTEM: 《月满之前，海面初醒》 ==================== */
-[data-singer-theme='tangyu'] {
-  --ty-paper: #fdf9fa;
-  --ty-paper-light: #fffdfd;
-  --ty-ink: #342c41;
-  --ty-sub: #68566d;
-  --ty-muted: #78566e;
+/* Songbook palette. A new singer only needs an accent. */
+[data-singer-theme] {
+  --sb-paper: color-mix(in srgb, var(--accent) 3%, white);
+  --sb-paper-light: color-mix(in srgb, var(--accent) 1%, white);
+  --sb-ink: color-mix(in srgb, var(--accent) 10%, #222735);
+  --sb-sub: color-mix(in srgb, var(--accent) 12%, #434955);
+  --sb-muted: color-mix(in srgb, var(--accent) 10%, #515668);
+  --sb-accent: var(--accent);
+  --sb-accent-ink: color-mix(in srgb, var(--accent) 36%, #182033);
+  --sb-accent-ink-hover: color-mix(in srgb, var(--sb-accent-ink) 85%, black);
+  --sb-accent-soft: color-mix(in srgb, var(--sb-accent) 9%, white);
 
-  --ty-pink: #d46a8e;
-  --ty-rose: #99385f;
-  --ty-rose-hover: #862d52;
+  --sb-glass: linear-gradient(135deg, #fffffff2, var(--sb-paper-light) 58%, var(--sb-accent-soft));
+  --sb-glass-soft: linear-gradient(130deg, #ffffffd6, color-mix(in srgb, var(--sb-accent-soft) 68%, transparent));
+  --sb-toolbar-bg: color-mix(in srgb, var(--sb-paper-light) 91%, transparent);
+  --sb-line: color-mix(in srgb, var(--sb-accent-ink) 13%, transparent);
+  --sb-line-strong: color-mix(in srgb, var(--sb-accent-ink) 26%, transparent);
+  --sb-rim: rgb(255 255 255 / 94%);
+  --sb-shadow-sm: 0 3px 9px color-mix(in srgb, var(--sb-accent-ink) 6%, transparent);
+  --sb-shadow-md: 0 8px 24px color-mix(in srgb, var(--sb-accent-ink) 9%, transparent), 0 2px 5px rgb(35 40 52 / 5%);
+  --sb-shadow-lg: 0 24px 64px color-mix(in srgb, var(--sb-ink) 17%, transparent), 0 6px 18px rgb(35 40 52 / 8%);
+  --sb-backdrop: color-mix(in srgb, var(--sb-ink) 36%, transparent);
+  --sb-selection: color-mix(in srgb, var(--sb-accent) 21%, white);
+
+  --sb-radius-key: 12px;
+  --sb-radius-card: 20px;
+  --sb-radius-panel: 26px;
+  --sb-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --sb-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+
+  --text-primary: var(--sb-ink);
+  --text-secondary: var(--sb-sub);
+  --hairline: var(--sb-line);
+  --hairline-strong: var(--sb-line-strong);
+  --wash-left: color-mix(in srgb, var(--sb-accent) 8%, transparent);
+  --wash-right: color-mix(in srgb, var(--sb-accent) 6%, transparent);
+  --wash-bottom: var(--wash-left);
+  --needle-start: color-mix(in srgb, var(--sb-accent) 48%, white);
+  color: var(--sb-ink);
+  scrollbar-color: var(--sb-accent) var(--sb-paper);
+}
+
+/* 日光珠光蓝 */
+[data-singer-theme='moxy'] {
+  --sb-paper: #fafbfe;
+  --sb-paper-light: #fefeff;
+  --sb-ink: #262e46;
+  --sb-sub: #505973;
+  --sb-muted: #59627a;
+  --sb-accent: #627fce;
+  --sb-accent-ink: #3b58a6;
+  --sb-accent-ink-hover: #2c4488;
+  --sb-accent-soft: #eaf0ff;
+  --sb-glass: linear-gradient(135deg, #fffffff2, #f3f7ffe0 58%, #fff1ebdb);
+  --sb-glass-soft: linear-gradient(130deg, #ffffffd6, #eff5ffb8 62%, #fff1eba8);
+  --sb-toolbar-bg: rgb(249 251 255 / 91%);
+  --sb-line: rgb(66 87 145 / 13%);
+  --sb-line-strong: rgb(77 103 167 / 26%);
+  --sb-shadow-sm: 0 3px 9px rgb(58 80 136 / 6%);
+  --sb-shadow-md: 0 8px 24px rgb(68 95 154 / 9%), 0 2px 5px rgb(113 86 128 / 5%);
+  --sb-shadow-lg: 0 24px 64px rgb(44 61 111 / 17%), 0 6px 18px rgb(76 95 153 / 8%);
+  --sb-backdrop: rgb(31 42 74 / 35%);
+  --sb-selection: #d8e4ff;
+  --wash-left: rgb(185 218 255 / 32%);
+  --wash-right: rgb(255 215 193 / 27%);
+  --wash-bottom: rgb(211 204 255 / 22%);
+  --needle-start: #f2bfa6;
+}
+
+/* 梅雨蓝调 */
+[data-singer-theme='koi'] {
+  --sb-paper: #f4f7fb;
+  --sb-paper-light: #fbfdff;
+  --sb-ink: #222f44;
+  --sb-sub: #435670;
+  --sb-muted: #50617a;
+  --sb-accent: #3b5e91;
+  --sb-accent-ink: #294670;
+  --sb-accent-ink-hover: #1d3459;
+  --sb-accent-soft: #e4edf8;
+  --sb-glass: linear-gradient(135deg, #fffffff2, #edf6fee0 58%, #e5ecf9db);
+  --sb-glass-soft: linear-gradient(130deg, #ffffffd6, #eaf5fbb8 62%, #dfe9f6a8);
+  --sb-toolbar-bg: rgb(244 248 253 / 91%);
+  --sb-line: rgb(46 72 109 / 13%);
+  --sb-line-strong: rgb(54 86 132 / 26%);
+  --sb-shadow-sm: 0 3px 9px rgb(40 70 111 / 6%);
+  --sb-shadow-md: 0 8px 24px rgb(48 76 118 / 9%), 0 2px 5px rgb(49 90 107 / 5%);
+  --sb-shadow-lg: 0 24px 64px rgb(35 56 89 / 17%), 0 6px 18px rgb(60 87 118 / 8%);
+  --sb-backdrop: rgb(24 38 61 / 36%);
+  --sb-selection: #ccdef2;
+  --wash-left: rgb(163 193 225 / 25%);
+  --wash-right: rgb(182 215 230 / 31%);
+  --wash-bottom: rgb(159 176 211 / 19%);
+  --needle-start: #9fcdda;
+}
+
+/* 赤月绯红 */
+[data-singer-theme='linsuyue'] {
+  --sb-paper: #fdf9f6;
+  --sb-paper-light: #fffdf9;
+  --sb-ink: #3a262b;
+  --sb-sub: #694751;
+  --sb-muted: #765359;
+  --sb-accent: #a12e3d;
+  --sb-accent-ink: #8b2030;
+  --sb-accent-ink-hover: #721927;
+  --sb-accent-soft: #fbe8e6;
+  --sb-glass: linear-gradient(135deg, #fffffff2, #fff4efe0 58%, #fff5dfdb);
+  --sb-glass-soft: linear-gradient(130deg, #ffffffd6, #ffedeab8 62%, #fff3daa8);
+  --sb-toolbar-bg: rgb(255 250 246 / 91%);
+  --sb-line: rgb(119 64 66 / 13%);
+  --sb-line-strong: rgb(145 56 62 / 26%);
+  --sb-shadow-sm: 0 3px 9px rgb(111 58 61 / 6%);
+  --sb-shadow-md: 0 8px 24px rgb(134 63 67 / 9%), 0 2px 5px rgb(133 96 51 / 5%);
+  --sb-shadow-lg: 0 24px 64px rgb(83 41 48 / 17%), 0 6px 18px rgb(121 75 55 / 8%);
+  --sb-backdrop: rgb(58 30 37 / 36%);
+  --sb-selection: #f8d6d6;
+  --wash-left: rgb(239 157 152 / 20%);
+  --wash-right: rgb(249 213 145 / 24%);
+  --wash-bottom: rgb(223 169 181 / 16%);
+  --needle-start: #d8ab62;
+}
+
+/* 晨曦樱雾粉 · 《月满之前，海面初醒》 */
+[data-singer-theme='tangyu'] {
+  --sb-paper: #fdf9fa;
+  --sb-paper-light: #fffdfd;
+  --sb-ink: #342c41;
+  --sb-sub: #68566d;
+  --sb-muted: #78566e;
+
+  --sb-accent: #d46a8e;
+  --sb-accent-ink: #99385f;
+  --sb-accent-ink-hover: #862d52;
   --ty-sea: #515e9b;
   --ty-sea-light: #bac9ee;
-  --ty-petal: #fbe9f1;
+  --sb-accent-soft: #fbe9f1;
   --ty-mist: #edecf9;
 
-  --ty-glass: linear-gradient(
+  --sb-glass: linear-gradient(
     135deg,
     rgb(255 255 255 / 95%),
     rgb(255 246 250 / 88%) 58%,
     rgb(241 242 255 / 86%)
   );
 
-  --ty-glass-soft: linear-gradient(
+  --sb-glass-soft: linear-gradient(
     130deg,
     rgb(255 255 255 / 84%),
     rgb(255 245 249 / 72%) 62%,
     rgb(238 241 255 / 66%)
   );
 
-  --ty-line: rgb(112 71 99 / 13%);
-  --ty-line-strong: rgb(145 72 108 / 26%);
-  --ty-rim: rgb(255 255 255 / 94%);
+  --sb-line: rgb(112 71 99 / 13%);
+  --sb-line-strong: rgb(145 72 108 / 26%);
+  --sb-rim: rgb(255 255 255 / 94%);
 
-  --ty-shadow-sm: 0 3px 9px rgb(98 63 91 / 6%);
-  --ty-shadow-md: 0 8px 24px rgb(112 70 103 / 9%), 0 2px 5px rgb(83 75 121 / 5%);
-  --ty-shadow-lg: 0 24px 64px rgb(70 45 78 / 17%), 0 6px 18px rgb(91 77 130 / 8%);
+  --sb-shadow-sm: 0 3px 9px rgb(98 63 91 / 6%);
+  --sb-shadow-md: 0 8px 24px rgb(112 70 103 / 9%), 0 2px 5px rgb(83 75 121 / 5%);
+  --sb-shadow-lg: 0 24px 64px rgb(70 45 78 / 17%), 0 6px 18px rgb(91 77 130 / 8%);
 
-  --ty-key-radius: 12px;
-  --ty-panel-radius: 26px;
-  --ty-ease: cubic-bezier(0.16, 1, 0.3, 1);
-  --ty-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --sb-toolbar-bg: rgb(255 250 252 / 91%);
+  --sb-backdrop: rgb(44 34 62 / 36%);
+  --sb-selection: #f4d6e5;
+  --dialog-left: rgb(255 214 232 / 46%);
+  --dialog-right: rgb(211 222 255 / 44%);
+  --footer-wash: rgb(238 228 248 / 38%);
+  --footer-rule: rgb(180 140 176 / 45%);
+  --chapter-fade: rgb(180 166 207 / 24%);
+  --wash-left: rgb(253 202 222 / 25%);
+  --wash-right: rgb(190 205 241 / 23%);
+  --wash-bottom: rgb(255 224 211 / 22%);
 
-  --text-primary: var(--ty-ink);
-  --text-secondary: var(--ty-sub);
-  --hairline: var(--ty-line);
-  --hairline-strong: var(--ty-line-strong);
+  --ty-paper: var(--sb-paper);
+  --ty-paper-light: var(--sb-paper-light);
+  --ty-ink: var(--sb-ink);
+  --ty-sub: var(--sb-sub);
+  --ty-muted: var(--sb-muted);
+  --ty-pink: var(--sb-accent);
+  --ty-rose: var(--sb-accent-ink);
+  --ty-rose-hover: var(--sb-accent-ink-hover);
+  --ty-petal: var(--sb-accent-soft);
+  --ty-glass: var(--sb-glass);
+  --ty-glass-soft: var(--sb-glass-soft);
+  --ty-line: var(--sb-line);
+  --ty-line-strong: var(--sb-line-strong);
+  --ty-rim: var(--sb-rim);
+  --ty-shadow-sm: var(--sb-shadow-sm);
+  --ty-shadow-md: var(--sb-shadow-md);
+  --ty-shadow-lg: var(--sb-shadow-lg);
+  --ty-key-radius: var(--sb-radius-key);
+  --ty-panel-radius: var(--sb-radius-panel);
+  --ty-ease: var(--sb-ease);
+  --ty-ease-out: var(--sb-ease-out);
+}
+
+html:has([data-singer-theme]) {
+  scrollbar-color: var(--accent) var(--bg-page);
 }
 
 html:has([data-singer-theme='tangyu']) {
   scrollbar-color: #bd819d #faf2f6;
 }
 
-[data-singer-theme='tangyu'] ::selection {
-  background: #f4d6e5;
-  color: var(--ty-ink);
+[data-singer-theme]::selection,
+[data-singer-theme] ::selection {
+  background: var(--sb-selection);
+  color: var(--sb-ink);
 }
 
-[data-singer-theme='tangyu'] :is(input, textarea) {
-  caret-color: var(--ty-rose);
+[data-singer-theme] :is(input, textarea) {
+  caret-color: var(--sb-accent-ink);
 }
 
-[data-singer-theme='tangyu'] :focus-visible {
-  outline: 2px solid var(--ty-rose);
+[data-singer-theme] :focus-visible {
+  outline: 2px solid var(--sb-accent-ink);
   outline-offset: 2px;
 }
 
-/* 1. Sunrise sea-mist paper wash */
-[data-singer-theme='tangyu'] .sea-paper {
-  background-color: var(--ty-paper);
-  background-image:
-    radial-gradient(ellipse 38% 68% at 0% 34%, rgb(253 202 222 / 25%), transparent 94%),
-    radial-gradient(ellipse 36% 64% at 100% 48%, rgb(190 205 241 / 23%), transparent 94%),
-    radial-gradient(ellipse 66% 36% at 52% 104%, rgb(255 224 211 / 22%), transparent 92%);
+/* Keep the focus ring inside the paint containment of each song cell. */
+[data-singer-theme] .song-row:focus-visible {
+  outline-offset: -2px;
 }
 
-/* 2. Responsive Hero stage (fixes 640-920px sleeve clipping) */
+[data-singer-theme] .sea-paper {
+  background-color: var(--sb-paper);
+  background-image:
+    radial-gradient(ellipse 38% 68% at 0% 34%, var(--wash-left), transparent 94%),
+    radial-gradient(ellipse 36% 64% at 100% 48%, var(--wash-right), transparent 94%),
+    radial-gradient(ellipse 66% 36% at 52% 104%, var(--wash-bottom), transparent 92%);
+}
+
+/* Responsive Hero stage (fixes 640-920px sleeve clipping) */
 .sea-stage {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -449,72 +603,99 @@ html:has([data-singer-theme='tangyu']) {
   }
 }
 
-/* 3. Morning-mist frosted toolbar, search capsule & sea-to-sakura needle */
-[data-singer-theme='tangyu'] .sea-toolbar {
-  background: rgb(255 250 252 / 96%);
-  border-bottom: 1px solid var(--ty-line);
+/* Frosted toolbar and progress needle */
+[data-singer-theme] .sea-toolbar {
+  background: color-mix(in srgb, var(--sb-toolbar-bg) 44%, white);
+  border-bottom: 1px solid var(--sb-line);
   box-shadow:
-    0 5px 18px rgb(88 65 109 / 5%),
+    0 5px 18px color-mix(in srgb, var(--sb-ink) 5%, transparent),
     inset 0 1px 0 rgb(255 255 255 / 92%);
 }
 
 @supports (backdrop-filter: blur(1px)) {
-  [data-singer-theme='tangyu'] .sea-toolbar {
-    background: rgb(255 250 252 / 91%);
+  [data-singer-theme] .sea-toolbar {
+    background: var(--sb-toolbar-bg);
     backdrop-filter: blur(18px) saturate(135%);
     -webkit-backdrop-filter: blur(18px) saturate(135%);
   }
 }
 
-[data-singer-theme='tangyu'] .sea-search {
-  background: var(--ty-glass);
-  border: 1px solid var(--ty-line-strong);
-  box-shadow: var(--ty-shadow-sm);
-  transition: border-color 140ms ease, box-shadow 180ms var(--ty-ease), background-color 140ms ease;
+[data-singer-theme] .sea-search {
+  background: var(--sb-glass);
+  border: 1px solid var(--sb-line-strong);
+  box-shadow: var(--sb-shadow-sm);
+  transition: border-color 140ms ease, box-shadow 180ms var(--sb-ease), background-color 140ms ease;
 }
 
-[data-singer-theme='tangyu'] .sea-search:focus-within {
+[data-singer-theme] .sea-search:focus-within {
   background: #ffffff;
-  border-color: var(--ty-rose);
-  box-shadow: 0 0 0 3px rgb(153 56 95 / 12%);
+  border-color: var(--sb-accent-ink);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sb-accent-ink) 12%, transparent);
 }
 
-[data-singer-theme='tangyu'] .sea-tool-group {
+[data-singer-theme] .sea-search input:focus-visible {
+  outline: none;
+}
+
+[data-singer-theme] .sea-tool-group {
   border-radius: 999px;
   background: rgb(255 255 255 / 58%);
-  border: 1px solid var(--ty-line);
+  border: 1px solid var(--sb-line);
   padding: 2px 4px;
 }
 
-[data-singer-theme='tangyu'] .sea-tool-btn {
+[data-singer-theme] .sea-tool-btn {
   border-radius: 999px;
   padding: 5px 10px;
   transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
 }
 
-[data-singer-theme='tangyu'] .sea-tool-btn:hover:not(:disabled) {
-  background: #ffffff;
-  box-shadow: inset 0 0 0 1px var(--ty-line-strong), var(--ty-shadow-sm);
+@media (hover: hover) and (pointer: fine) {
+  [data-singer-theme] .sea-tool-btn:hover:not(:disabled) {
+    background: white;
+    color: var(--sb-accent-ink-hover);
+    box-shadow: inset 0 0 0 1px var(--sb-line-strong), var(--sb-shadow-sm);
+  }
+}
+
+@media (max-width: 400px) {
+  [data-singer-theme] .sea-tool-group {
+    border-radius: var(--sb-radius-card);
+  }
+
+  [data-singer-theme] .sea-tool-btn {
+    padding-inline: 6px;
+  }
+}
+
+[data-singer-theme] .sea-needle {
+  background: linear-gradient(90deg, var(--needle-start), var(--sb-accent));
+}
+
+[data-singer-theme] .sea-pearl {
+  width: 8px;
+  height: 8px;
+  background: radial-gradient(circle at 32% 24%, white 0 22%, var(--sb-selection) 46%, var(--sb-accent));
+  border: 1px solid var(--sb-accent);
+  box-shadow: 0 2px 4px color-mix(in srgb, var(--sb-accent-ink) 24%, transparent);
 }
 
 [data-singer-theme='tangyu'] .sea-needle {
-  background: linear-gradient(90deg, #9caee1, #c99ccb 52%, #d46a8e) !important;
+  background: linear-gradient(90deg, #9caee1, #c99ccb 52%, var(--sb-accent));
 }
 
 [data-singer-theme='tangyu'] .sea-pearl {
-  width: 8px;
-  height: 8px;
-  background: radial-gradient(circle at 32% 24%, #ffffff 0 22%, #fbd6e6 46%, #cf779b 100%) !important;
-  border: 1px solid #b9517b;
-  box-shadow: 0 2px 4px rgb(110 59 94 / 24%) !important;
+  background: radial-gradient(circle at 32% 24%, #ffffff 0 22%, #fbd6e6 46%, #cf779b 100%);
+  border-color: #b9517b;
+  box-shadow: 0 2px 4px rgb(110 59 94 / 24%);
 }
 
-/* 4. Style filter pills & chapter headings */
-[data-singer-theme='tangyu'] .sea-style-pill {
-  background: var(--ty-glass-soft);
-  border: 1px solid var(--ty-line);
-  color: var(--ty-ink);
-  box-shadow: var(--ty-shadow-sm);
+/* Style filter pills & chapter headings */
+[data-singer-theme] .sea-style-pill {
+  background: var(--sb-glass-soft);
+  border: 1px solid var(--sb-line);
+  color: var(--sb-ink);
+  box-shadow: var(--sb-shadow-sm);
   transition:
     background-color 140ms ease,
     border-color 140ms ease,
@@ -522,94 +703,109 @@ html:has([data-singer-theme='tangyu']) {
     box-shadow 140ms ease;
 }
 
-[data-singer-theme='tangyu'] .sea-style-pill:hover {
-  background: #ffffff;
-  border-color: var(--ty-line-strong);
+@media (hover: hover) and (pointer: fine) {
+  [data-singer-theme] .sea-style-pill:hover:enabled {
+    background: white;
+    border-color: var(--sb-line-strong);
+  }
 }
 
-[data-singer-theme='tangyu'] .sea-style-pill[aria-pressed='true'] {
-  background: var(--ty-petal);
-  border-color: rgb(153 56 95 / 44%);
-  color: var(--ty-rose);
+[data-singer-theme] .sea-style-pill:disabled {
+  color: var(--sb-muted);
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+[data-singer-theme] .sea-style-pill[aria-pressed='true'] {
+  background: var(--sb-accent-soft);
+  border-color: color-mix(in srgb, var(--sb-accent-ink) 44%, transparent);
+  color: var(--sb-accent-ink);
   font-weight: 600;
 }
 
-[data-singer-theme='tangyu'] .sea-chapter {
+[data-singer-theme] .sea-pick[aria-pressed='true'] {
+  background: var(--sb-accent-ink);
+  border-color: var(--sb-accent-ink);
+  color: white;
+}
+
+[data-singer-theme] .sea-picking,
+[data-singer-theme] .sea-empty {
+  background: var(--sb-glass-soft);
+  border: 1px solid var(--sb-line);
+  box-shadow: inset 0 1px 0 var(--sb-rim), var(--sb-shadow-sm);
+}
+
+[data-singer-theme] .sea-empty {
+  border-radius: var(--sb-radius-card);
+  text-wrap: pretty;
+}
+
+[data-singer-theme] .sea-chapter {
   display: grid;
-  grid-template-columns: 12px auto minmax(16px, 1fr) auto;
+  grid-template-columns: 12px minmax(0, auto) minmax(16px, 1fr) max-content;
   align-items: center;
   gap: 12px;
   min-width: 0;
 }
 
-[data-singer-theme='tangyu'] .sea-chapter-dot {
+[data-singer-theme] .sea-chapter-dot {
   width: 10px;
   height: 10px;
   border-radius: 999px;
   background: var(--chapter-color);
-  border: 1.5px solid rgb(255 255 255 / 94%);
+  border: 1.5px solid var(--sb-rim);
   box-shadow: 0 2px 6px color-mix(in srgb, var(--chapter-color) 30%, transparent);
 }
 
-[data-singer-theme='tangyu'] .sea-chapter-line {
+[data-singer-theme] .sea-chapter-line {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-width: 16px;
+  min-width: 0;
 }
 
-[data-singer-theme='tangyu'] .sea-chapter-line::after {
+[data-singer-theme] .sea-chapter-line::after {
   content: '';
   flex: 1 1 auto;
   height: 1px;
   background: linear-gradient(
     90deg,
     color-mix(in srgb, var(--chapter-color) 46%, transparent),
-    rgb(180 166 207 / 24%) 62%,
+    var(--chapter-fade, var(--sb-line)) 62%,
     transparent
   );
 }
 
-[data-singer-theme='tangyu'] .sea-chapter-count {
+[data-singer-theme] .sea-chapter-count {
   border-radius: 999px;
   padding: 3px 10px;
   background: color-mix(in srgb, var(--chapter-color) 11%, white);
   border: 1px solid color-mix(in srgb, var(--chapter-color) 18%, transparent);
-  color: var(--ty-sub);
+  color: var(--sb-sub);
   font-size: 11.5px;
   font-weight: 500;
 }
 
-/* 5. Tangyu glass-key glider, crisp hover ink & refined paw stamp */
+/* A single moving key behind the song grid. */
+[data-singer-theme] .glass-key-glider {
+  border-radius: var(--sb-radius-key);
+  background: var(--sb-glass);
+  border: 1px solid var(--sb-line-strong);
+  box-shadow: inset 0 1px 0 var(--sb-rim), var(--sb-shadow-sm);
+}
+
 [data-singer-theme='tangyu'] .glass-key-glider {
-  border-radius: var(--ty-key-radius);
   background: linear-gradient(
     135deg,
     rgb(255 255 255 / 95%),
     rgb(255 233 243 / 84%) 58%,
     rgb(226 234 255 / 72%)
-  ) !important;
+  );
   border: 1px solid rgb(204 128 163 / 26%);
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 95%),
-    0 3px 9px rgb(116 73 111 / 8%) !important;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  [data-singer-theme='tangyu'] .song-row:hover .song-row-title {
-    color: var(--ty-rose);
-  }
-}
-
-[data-singer-theme='tangyu'] .song-row[data-highlighted='true'] .song-row-title,
-[data-singer-theme='tangyu'] .song-row[data-anchored='true'] .song-row-title,
-[data-singer-theme='tangyu'] .song-row[data-last-copied='true'] .song-row-title {
-  color: var(--ty-rose);
-}
-
-[data-singer-theme='tangyu'] .song-row[data-highlighted='true']::before,
-[data-singer-theme='tangyu'] .song-row[data-anchored='true']::before {
-  box-shadow: inset 0 0 0 1.5px var(--ty-rose);
+    0 3px 9px rgb(116 73 111 / 8%);
 }
 
 @keyframes tyKeyWave {
@@ -674,56 +870,47 @@ html:has([data-singer-theme='tangyu']) {
   animation: tyCountIn 160ms var(--ty-ease) both;
 }
 
-/* 6. Shared pearlescent dialog surface for Tangyu */
-[data-singer-theme='tangyu'] .sea-dialog {
-  color: var(--ty-ink);
-  background: var(--ty-paper-light);
-  border: 1px solid rgb(255 255 255 / 92%);
-  border-radius: var(--ty-panel-radius);
-  box-shadow: var(--ty-shadow-lg);
+/* Native and floating dialog surfaces */
+[data-singer-theme] .sea-dialog {
+  color: var(--sb-ink);
+  background: var(--sb-paper-light);
+  border: 1px solid var(--sb-rim);
+  border-radius: var(--sb-radius-panel);
+  box-shadow: var(--sb-shadow-lg);
 }
 
-[data-singer-theme='tangyu'] .sea-dialog-inner {
+[data-singer-theme] .sea-dialog .sea-dialog-inner {
   background:
-    radial-gradient(ellipse 76% 180px at 8% 0%, rgb(255 214 232 / 46%), transparent 88%),
-    radial-gradient(ellipse 65% 160px at 96% 0%, rgb(211 222 255 / 44%), transparent 88%),
-    var(--ty-paper-light) !important;
+    radial-gradient(ellipse 76% 180px at 8% 0%, var(--dialog-left, var(--wash-left)), transparent 88%),
+    radial-gradient(ellipse 65% 160px at 96% 0%, var(--dialog-right, var(--wash-right)), transparent 88%),
+    var(--sb-paper-light);
 }
 
-[data-singer-theme='tangyu'] dialog.sea-dialog::backdrop {
-  background: rgb(44 34 62 / 36%);
+[data-singer-theme] dialog.sea-dialog::backdrop {
+  background: var(--sb-backdrop);
 }
 
-[data-singer-theme='tangyu'] .lottery-tile[data-lit='now'],
-[data-singer-theme='tangyu'] .lottery-tile[data-lit='win'] {
-  border-color: var(--ty-rose);
-}
-
-[data-singer-theme='tangyu'] .lottery-tile[data-lit='now']::before,
-[data-singer-theme='tangyu'] .lottery-tile[data-lit='win']::before {
-  background-color: var(--ty-rose);
-}
-
-/* 7. Album colophon footer */
-[data-singer-theme='tangyu'] .sea-footer {
+/* Album colophon */
+[data-singer-theme] .sea-footer {
   position: relative;
   overflow: hidden;
-  border-top: 0;
-  background: radial-gradient(ellipse 56% 120px at 50% 100%, rgb(238 228 248 / 38%), transparent 80%);
+  background: radial-gradient(ellipse 56% 120px at 50% 100%, var(--footer-wash, var(--wash-bottom)), transparent 80%);
 }
 
-[data-singer-theme='tangyu'] .sea-footer-rule {
+[data-singer-theme] .sea-footer-rule {
   height: 1px;
   flex: 1 1 auto;
   max-width: 140px;
-  background: linear-gradient(90deg, transparent, rgb(180 140 176 / 45%), transparent);
+  background: linear-gradient(90deg, transparent, var(--footer-rule, var(--sb-line-strong)), transparent);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-singer-theme='tangyu'] :is(.mark-pop, .glass-key-wave-bar, .sea-mix-count) {
-    animation: none;
-  }
-  [data-singer-theme='tangyu'] :is(.sea-search, .sea-style-pill, .sea-tool-btn, .sea-peek img) {
-    transition: none;
+  [data-singer-theme],
+  [data-singer-theme] *,
+  [data-singer-theme] *::before,
+  [data-singer-theme] *::after,
+  [data-singer-theme] dialog::backdrop {
+    animation: none !important;
+    transition: none !important;
   }
 }

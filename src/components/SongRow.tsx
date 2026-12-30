@@ -9,11 +9,17 @@ import type { SignatureMarkKind } from '../data/presentation';
 
 export { STYLE_DOT_COLOR, getStyleDotColor };
 
-const SignatureMarkIcon: React.FC<{ kind: SignatureMarkKind; color: string }> = ({ kind, color }) => {
+export function SignatureMarkIcon({
+  kind,
+  className = 'mark-pop h-3.5 w-3.5 shrink-0',
+}: {
+  kind: SignatureMarkKind;
+  className?: string;
+}) {
   switch (kind) {
     case 'paw':
       return (
-        <svg viewBox="0 0 24 24" aria-hidden="true" className="mark-pop h-3.5 w-3.5 shrink-0" style={{ color }} fill="currentColor">
+        <svg viewBox="0 0 24 24" aria-hidden="true" className={className} fill="currentColor">
           <ellipse cx="12" cy="15.2" rx="5.2" ry="4.3" />
           <circle cx="6.2" cy="10.2" r="2.1" />
           <circle cx="10" cy="7.3" r="2.2" />
@@ -23,31 +29,31 @@ const SignatureMarkIcon: React.FC<{ kind: SignatureMarkKind; color: string }> = 
       );
     case 'sun':
       return (
-        <svg viewBox="0 0 24 24" aria-hidden="true" className="mark-pop h-3.5 w-3.5 shrink-0" style={{ color }} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+        <svg viewBox="0 0 24 24" aria-hidden="true" className={className} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
           <circle cx="12" cy="12" r="4.2" fill="currentColor" stroke="none" />
           <path d="M12 2.8v2.4M12 18.8v2.4M4.8 12H2.4M21.6 12h-2.4M6.9 6.9 5.2 5.2M18.8 18.8l-1.7-1.7M17.1 6.9l1.7-1.7M5.2 18.8l1.7-1.7" />
         </svg>
       );
     case 'rain':
       return (
-        <svg viewBox="0 0 24 24" aria-hidden="true" className="mark-pop h-3.5 w-3.5 shrink-0" style={{ color }} fill="currentColor">
+        <svg viewBox="0 0 24 24" aria-hidden="true" className={className} fill="currentColor">
           <path d="M12 3.2C9.2 7.5 6.4 10.9 6.4 14.3a5.6 5.6 0 1 0 11.2 0c0-3.4-2.8-6.8-5.6-11.1Z" />
         </svg>
       );
     case 'moon':
       return (
-        <svg viewBox="0 0 24 24" aria-hidden="true" className="mark-pop h-3.5 w-3.5 shrink-0" style={{ color }} fill="currentColor">
+        <svg viewBox="0 0 24 24" aria-hidden="true" className={className} fill="currentColor">
           <path d="M19.2 14.7A7.4 7.4 0 0 1 9.3 4.8a7.6 7.6 0 1 0 9.9 9.9Z" />
         </svg>
       );
     default:
       return (
-        <svg viewBox="0 0 24 24" aria-hidden="true" className="mark-pop h-3.5 w-3.5 shrink-0" style={{ color }} fill="currentColor">
+        <svg viewBox="0 0 24 24" aria-hidden="true" className={className} fill="currentColor">
           <path d="M10 17.5a3 3 0 1 1-2-2.83V6.8l10-2.1v8.8a3 3 0 1 1-2-2.83V7.3l-6 1.26v8.94Z" />
         </svg>
       );
   }
-};
+}
 
 function renderHighlightedRanges(
   text: string,
@@ -128,7 +134,8 @@ export const SongRow: React.FC<SongRowProps> = React.memo(
     const hl = highlightQuery
       ? findSongHighlightRanges(song.title, song.artist ?? '', highlightQuery)
       : null;
-    const markColor = `var(--ty-rose, ${accent})`;
+    const markColor = `var(--sb-accent-ink, ${accent})`;
+    const wash = `var(--sb-accent-soft, ${accentSoft})`;
 
     return (
       <div
@@ -147,9 +154,9 @@ export const SongRow: React.FC<SongRowProps> = React.memo(
         >
           {/* Left: Style Dot (or unique 余韵印记 after copy) + Title + Artist */}
           <div className="relative z-10 flex min-w-0 flex-1 items-center gap-2 pr-1.5">
-            <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+            <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center" style={{ color: markColor }}>
               {isLastCopied ? (
-                <SignatureMarkIcon kind={markKind} color={markColor} />
+                <SignatureMarkIcon kind={markKind} />
               ) : (
                 <span
                   aria-hidden="true"
@@ -161,15 +168,15 @@ export const SongRow: React.FC<SongRowProps> = React.memo(
 
             <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5">
               <span className="song-row-title wrap-anywhere text-[15px] font-medium tracking-[0.01em] text-[var(--text-primary)] transition-colors duration-150">
-                {hl ? renderHighlightedRanges(song.title, hl.title, accentSoft) : song.title}
+                {hl ? renderHighlightedRanges(song.title, hl.title, wash) : song.title}
               </span>
 
               {song.artist && (
                 <span
                   className="min-w-0 wrap-anywhere text-[12px] font-normal"
-                  style={{ color: `var(--ty-sub, ${artistTint})` }}
+                  style={{ color: `var(--sb-sub, ${artistTint})` }}
                 >
-                  {hl ? renderHighlightedRanges(song.artist, hl.artist, accentSoft) : song.artist}
+                  {hl ? renderHighlightedRanges(song.artist, hl.artist, wash) : song.artist}
                 </span>
               )}
             </div>
@@ -180,7 +187,7 @@ export const SongRow: React.FC<SongRowProps> = React.memo(
             <div className="relative z-10 flex max-w-[46%] shrink-0 flex-wrap items-center justify-end gap-1">
               {song.isFeatured && (
                 <span
-                  className="inline-flex items-center gap-0.5 rounded-full bg-[#FFF4E0] px-1.5 py-[2px] text-[10px] font-semibold tracking-wide text-[#B4690E] ring-1 ring-[#E9B949]/35"
+                  className="inline-flex items-center gap-0.5 rounded-full bg-[#FFF4E0] px-1.5 py-[2px] text-[10px] font-semibold tracking-wide text-[#8C510A] ring-1 ring-[#E9B949]/35"
                   title="主播代表作"
                 >
                   <Star className="h-2.5 w-2.5 fill-current" />
@@ -190,7 +197,7 @@ export const SongRow: React.FC<SongRowProps> = React.memo(
 
               {song.isNew && (
                 <span
-                  className="inline-flex items-center gap-1 rounded-full bg-[#E8F8F0] px-1.5 py-[2px] text-[10px] font-semibold tracking-wide text-[#1D8A5E]"
+                  className="inline-flex items-center gap-1 rounded-full bg-[#E8F8F0] px-1.5 py-[2px] text-[10px] font-semibold tracking-wide text-[#146942]"
                   title="近期新学曲目"
                 >
                   <span className="h-1.5 w-1.5 rounded-full bg-[#24B47E]" />
@@ -209,7 +216,7 @@ export const SongRow: React.FC<SongRowProps> = React.memo(
                       key={tag.type}
                       className="font-mono-num inline-flex items-center rounded-md px-1.5 py-[1px] text-[10.5px] font-medium whitespace-nowrap"
                       style={{
-                        color: meta.color,
+                        color: `color-mix(in srgb, ${meta.color} 62%, var(--sb-ink))`,
                         backgroundColor: meta.bgTint,
                       }}
                     >
@@ -228,7 +235,7 @@ export const SongRow: React.FC<SongRowProps> = React.memo(
             aria-pressed={inMix}
             onClick={() => onToggleMix(song)}
             className="mix-add-btn"
-            style={{ '--mix-accent': accent, '--mix-soft': accentSoft } as CSSProperties}
+            style={{ '--mix-accent': markColor, '--mix-soft': wash } as CSSProperties}
           >
             {inMix ? <Check className="h-3 w-3 stroke-[2.6]" /> : <Plus className="h-3 w-3 stroke-[2.4]" />}
           </button>

@@ -53,7 +53,7 @@ export function DossierEditor({ dossier = {}, update }: Props) {
     return (
       <div className="dossierRows">
         <div className="line">
-          <h3>{title}</h3>
+          <h3>{title} <small className="dossierCount">{rows.length} / {bounds.count}</small></h3>
           <button type="button" className="btn sm" disabled={rows.length >= bounds.count}
             onClick={() => change([...rows, { [left]: '', [right]: '' } as Record<K | V, string>])}>
             <Plus />添加{title}
@@ -86,7 +86,10 @@ export function DossierEditor({ dossier = {}, update }: Props) {
 
   return (
     <details className="sheet dossierEditor">
-      <summary>角色档案与舰礼说明（可选）{error && <span className="loginError"> · {error}</span>}</summary>
+      <summary>
+        角色档案与舰礼说明<small>（可选）</small>
+        {error && <span role="alert" className="loginError">{error}</span>}
+      </summary>
       <div className="line">
         <small>仅展示已填写的内容。全部留空并发布后，观众页将隐藏入口。</small>
         {Object.keys(dossier).length > 0 && (

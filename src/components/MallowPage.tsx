@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Check, Feather, Mail, Send } from 'lucide-react';
+import { ArrowLeft, Check, Feather, Mail, Send } from 'lucide-react';
 import { deliveryIssue, mallowSlug, plainText, type PublicBox } from '../../shared/mallow';
 import { hostSlug } from '../../shared/singerUrl';
 import './mallow.css';
@@ -71,17 +71,25 @@ export function MallowPage({ url }: { url: URL }) {
   }
 
   return (
-    <main className="mallowPage" data-paper={slug}>
+    <main className="mallowPage" data-paper={slug} data-singer-theme={slug === 'linsang' ? 'koi' : slug}>
       <article>
         <header>
-          <div><Mail size={18} /> 棉花糖 · 匿名收信箱</div>
-          <span aria-hidden="true"><Feather size={27} /></span>
+          <div className="mallowHeading">
+            <small>DAYLIGHT SOUND FIELD</small>
+            <div><Mail size={16} aria-hidden="true" /> 棉花糖 · 匿名收信箱</div>
+          </div>
+          <div className="mallowStamp" aria-hidden="true">
+            <span><Feather size={25} strokeWidth={1.5} /></span>
+            <svg viewBox="0 0 72 30" fill="none" stroke="currentColor" strokeWidth="1.4">
+              <path d="M1 7q9-6 18 0t18 0t18 0t16 0M1 15q9-6 18 0t18 0t18 0t16 0M1 23q9-6 18 0t18 0t18 0t16 0" />
+            </svg>
+          </div>
         </header>
         {box ? <>
           <p className="mallowTo">写给 {box.name}</p>
           <h1>{box.title}</h1>
-          {sent ? <section role="status">
-            <h2><Check /> 信已送达</h2>
+          {sent ? <section className="mallowReceipt" role="status">
+            <h2><Check size={20} aria-hidden="true" /> 信已送达</h2>
             <p>谢谢你写下这些话。</p>
             <button onClick={() => { setSent(false); setBox(undefined); setReload(n => n + 1); }}>继续写信</button>
           </section> : <>
@@ -107,7 +115,9 @@ export function MallowPage({ url }: { url: URL }) {
           : <p role="status">正在打开收信箱…</p>}
         <footer>只有主播能在这里读信，没有公开留言墙。<br />来信将在 90 天后自动删除，请勿填写敏感信息。</footer>
       </article>
-      <a href={locked || !slug ? '/' : '/' + encodeURIComponent(slug)}>返回主播歌单</a>
+      <a href={locked || !slug ? '/' : '/' + encodeURIComponent(slug)}>
+        <ArrowLeft size={15} aria-hidden="true" /> 返回主播歌单
+      </a>
     </main>
   );
 }

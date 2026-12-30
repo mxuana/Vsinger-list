@@ -23,9 +23,9 @@ interface Props {
   onBusy: (busy: boolean) => void;
 }
 
-const action = 'inline-flex min-h-9 items-center justify-center gap-1 rounded-full px-2.5 text-xs font-medium transition-colors enabled:cursor-pointer disabled:opacity-50 sm:px-4';
-const secondary = action + ' bg-white ring-1 ring-black/10 enabled:hover:bg-black/[0.04]';
-const nav = 'inline-flex h-8 min-w-8 items-center justify-center rounded-full enabled:cursor-pointer enabled:hover:bg-black/5 disabled:opacity-35';
+const secondary = 'share-action';
+const primary = 'share-action share-primary';
+const nav = 'inline-flex h-8 min-w-8 items-center justify-center px-1 enabled:hover:bg-[var(--share-soft)]';
 
 export function SongbookPreview({ options, shareUrl, onBusy }: Props) {
   const present = useIsPresent();
@@ -145,7 +145,7 @@ export function SongbookPreview({ options, shareUrl, onBusy }: Props) {
   }
 
   if (!total) return (
-    <p role="status" className="my-auto p-8 text-center text-sm text-[var(--text-secondary)]">
+    <p role="status" className="my-auto p-8 text-center text-sm text-[var(--share-sub)]">
       {singer.songs.length ? '暂无新学歌曲，取消「仅导出新学」即可查看全部曲目。' : '歌单暂无曲目'}
     </p>
   );
@@ -153,10 +153,9 @@ export function SongbookPreview({ options, shareUrl, onBusy }: Props) {
   const visible = Math.min(total, 5);
   const start = Math.min(total - visible, Math.max(0, index - 2));
   const disabled = !!job || !assets || failed;
-  const primary = { backgroundColor: `color-mix(in srgb, ${singer.theme.accent} 74%, #182034)`, color: 'white' };
   return (
     <>
-      <div className="relative flex min-h-36 flex-1 items-center justify-center overflow-hidden bg-[#E6E5E0] p-3 sm:p-4">
+      <div className="share-stage relative flex min-h-36 flex-1 items-center justify-center overflow-hidden p-3 sm:p-4">
         {failed ? (
           <div role="alert" className="flex items-center gap-3 text-sm">
             套图绘制失败
@@ -168,17 +167,17 @@ export function SongbookPreview({ options, shareUrl, onBusy }: Props) {
           </p>
         ) : (
           <canvas ref={canvas} role="img" aria-label={`${singer.name} 歌单第 ${index + 1} 页，第 ${pages[index].start} 至 ${pages[index].end} 首`}
-            className="max-h-full max-w-full object-contain shadow-[0_8px_24px_rgba(35,40,52,0.14)]"
+            className="max-h-full max-w-full object-contain shadow-[var(--sb-shadow-md,0_8px_24px_#2328341a)]"
             style={{ aspectRatio: `${layout.width} / ${layout.height}` }} />
         )}
         {notice && (
-          <span role="status" className="pointer-events-none absolute bottom-4 max-w-[95%] rounded-full bg-white px-4 py-2 text-center text-xs shadow-md">
+          <span role="status" className="pointer-events-none absolute bottom-4 max-w-[95%] rounded-full bg-[var(--sb-paper-light,white)] px-4 py-2 text-center text-xs shadow-md">
             {notice}
           </span>
         )}
       </div>
 
-      <div className="flex shrink-0 flex-wrap items-center justify-center gap-x-5 gap-y-2 border-t border-[var(--hairline)] bg-white px-2 py-2 sm:justify-between sm:px-5">
+      <div className="share-bar flex shrink-0 flex-wrap items-center justify-center gap-x-5 gap-y-2 border-t px-2 py-2.5 lg:justify-between lg:px-5">
         <nav aria-label="套图翻页" className="flex items-center gap-0.5 text-xs tabular-nums">
           <button type="button" aria-label="上一页" className={nav} disabled={!index || !!job}
             onClick={() => setSelected(index - 1)}>
@@ -186,8 +185,8 @@ export function SongbookPreview({ options, shareUrl, onBusy }: Props) {
           </button>
           {Array.from({ length: visible }, (_, i) => start + i).map(n => (
             <button type="button" key={n} aria-current={n === index ? 'page' : undefined}
-              aria-label={`第 ${n + 1} 页`} className={nav} disabled={!!job}
-              style={n === index ? primary : undefined} onClick={() => setSelected(n)}>
+              aria-label={`第 ${n + 1} 页`} className={n === index ? nav + ' share-primary' : nav}
+              disabled={!!job} onClick={() => setSelected(n)}>
               {n + 1}
             </button>
           ))}
@@ -195,7 +194,7 @@ export function SongbookPreview({ options, shareUrl, onBusy }: Props) {
             onClick={() => setSelected(index + 1)}>
             <span className="hidden sm:inline">下一页</span><ChevronRight className="size-4" />
           </button>
-          <span aria-live="polite" className="ml-1 text-[var(--text-secondary)]">
+          <span aria-live="polite" className="ml-1 text-[var(--share-sub)]">
             <span className="sr-only">第 {index + 1} 页，</span>共 {total} 页
           </span>
         </nav>
@@ -203,7 +202,7 @@ export function SongbookPreview({ options, shareUrl, onBusy }: Props) {
           <div className="flex items-center gap-3">
             <div className="flex min-w-44 flex-col gap-1 text-xs tabular-nums">
               <span role="status">正在生成 {progress} / {total}…</span>
-              <progress aria-label="套图导出进度" max={total} value={progress} className="h-1.5 w-full" style={{ accentColor: singer.theme.accent }} />
+              <progress aria-label="套图导出进度" max={total} value={progress} className="h-1.5 w-full accent-[var(--share-tone)]" />
             </div>
             <button type="button" className={secondary} onClick={() => running.current?.abort()}>取消</button>
           </div>
@@ -212,12 +211,12 @@ export function SongbookPreview({ options, shareUrl, onBusy }: Props) {
             <button type="button" className={secondary} disabled={disabled} onClick={() => save('copy')}>
               <Copy className="hidden size-3.5 sm:block" />复制本页
             </button>
-            <button type="button" className={secondary} style={total === 1 ? primary : undefined}
+            <button type="button" className={total === 1 ? primary : secondary}
               disabled={disabled} onClick={() => save('page')}>
               <Download className="hidden size-3.5 sm:block" />下载本页 PNG
             </button>
             {total > 1 && (
-              <button type="button" className={action + ' hover:opacity-90'} style={primary} disabled={disabled} onClick={() => save('all')}>
+              <button type="button" className={primary} disabled={disabled} onClick={() => save('all')}>
                 <Archive className="hidden size-3.5 sm:block" />打包全部 ZIP
               </button>
             )}

@@ -72,47 +72,41 @@ export const MixBanner: React.FC<MixBannerProps> = ({
   );
 
   const isStaleTrio = intent.kind === 'trio' && intent.slot < nowSlot;
-  const brandColor = `var(--ty-rose, ${singer.theme.accent})`;
 
   return (
     <section
       aria-label={intent.kind === 'mix' ? '朋友分享的私藏磁带' : '今夜三选一推荐'}
       className="mix-banner mt-3.5"
-      style={{
-        background: singer.theme.noticeGradient,
-        border: `1px solid ${singer.theme.noticeBorder}`,
-      }}
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <span
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/85"
-            style={{ color: brandColor }}
+            className="sb-tag flex size-8 shrink-0 items-center justify-center"
           >
             {intent.kind === 'mix' ? <Disc3 className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />}
           </span>
 
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-display-serif text-[15.5px] font-semibold text-[var(--text-primary)]">
+              <h2 className="font-display-serif text-[15.5px] font-semibold text-[var(--sb-ink,var(--text-primary))]">
                 {intent.kind === 'mix'
                   ? `朋友安利的私藏磁带 · ${resolvedSongs.length} 首`
                   : '今夜三选一'}
               </h2>
               {isStaleTrio && (
-                <span className="rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] ring-1 ring-black/8">
+                <span className="sb-tag px-2 py-0.5 text-[11px] font-medium">
                   上一轮推荐
                 </span>
               )}
               {missingCount > 0 && (
-                <span className="text-[11.5px] text-[var(--text-secondary)]">
+                <span className="text-[11.5px] text-[var(--sb-sub,var(--text-secondary))]">
                   另有 {missingCount} 首已不在当前歌单
                 </span>
               )}
             </div>
 
             {intent.kind === 'mix' && intent.note && (
-              <p className="mt-1 text-[13px] text-[var(--text-primary)]/90">“{intent.note}”</p>
+              <p className="mt-1 wrap-anywhere text-[13px] text-[var(--sb-ink,var(--text-primary))]/90">“{intent.note}”</p>
             )}
           </div>
         </div>
@@ -122,8 +116,7 @@ export const MixBanner: React.FC<MixBannerProps> = ({
             <button
               type="button"
               onClick={() => onImportMix(resolvedSongs, intent.note)}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-full px-3 py-1 text-[12px] font-medium text-white transition-opacity hover:opacity-90"
-              style={{ backgroundColor: brandColor }}
+              className="sb-primary min-h-9 px-3 text-[12px]"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>导入我的待点夹</span>
@@ -133,7 +126,7 @@ export const MixBanner: React.FC<MixBannerProps> = ({
             type="button"
             aria-label="关闭推荐条"
             onClick={onDismiss}
-            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-white/80 text-[var(--text-secondary)] transition-colors hover:bg-white hover:text-[var(--text-primary)]"
+            className="sb-round"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -141,7 +134,7 @@ export const MixBanner: React.FC<MixBannerProps> = ({
       </div>
 
       {resolvedSongs.length === 0 ? (
-        <p className="mt-2.5 text-[12.5px] text-[var(--text-secondary)]">
+        <p className="mt-2.5 text-[12.5px] text-[var(--sb-sub,var(--text-secondary))]">
           这份推荐里的曲目目前都已下架，试试从下方歌单里重新挑选吧。
         </p>
       ) : (
@@ -155,25 +148,24 @@ export const MixBanner: React.FC<MixBannerProps> = ({
             return (
               <div
                 key={song.id}
-                className="inline-flex max-w-full items-center gap-1 rounded-full bg-white/92 py-1 pr-1.5 pl-3 text-[12.5px] shadow-[0_2px_8px_rgba(28,34,48,0.05)] ring-1 ring-black/[0.06]"
+                className="sb-chip inline-flex max-w-full items-center gap-1 py-1 pr-1 pl-3 text-[12.5px]"
               >
                 <button
                   type="button"
                   onClick={(e) => onCopySong(song, e)}
-                  className="relative inline-flex min-w-0 cursor-pointer items-center gap-1.5 overflow-hidden rounded-full text-left text-[var(--text-primary)] hover:text-[var(--accent)]"
+                  className="relative inline-flex min-w-0 cursor-pointer items-center gap-1.5 overflow-hidden rounded-full text-left text-[var(--sb-ink,var(--text-primary))] hover:text-[var(--control-ink)]"
                   title={`点击复制单首点歌指令：${song.title}`}
                 >
                   <span className="truncate font-medium">{song.title}</span>
                   {song.artist && (
                     <span
-                      className="truncate text-[11px]"
-                      style={{ color: `var(--ty-sub, ${singer.theme.artistTint})` }}
+                      className="truncate text-[11.5px] text-[var(--sb-sub,var(--text-secondary))]"
                     >
                       {song.artist}
                     </span>
                   )}
                   {tierLabel && (
-                    <span className="shrink-0 rounded-full bg-black/[0.05] px-1.5 py-[1px] text-[10px] text-[var(--text-secondary)]">
+                    <span className="shrink-0 sb-tag px-1.5 py-[1px] text-[10px]">
                       {tierLabel}
                     </span>
                   )}
@@ -185,13 +177,9 @@ export const MixBanner: React.FC<MixBannerProps> = ({
                   aria-label={inMix ? `移出待点夹 ${song.title}` : `加入待点夹 ${song.title}`}
                   aria-pressed={inMix}
                   onClick={() => onToggleMix(song)}
-                  className="ml-0.5 flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full transition-colors"
-                  style={{
-                    backgroundColor: inMix ? brandColor : singer.theme.accentSoft,
-                    color: inMix ? '#FFFFFF' : brandColor,
-                  }}
+                  className="mix-banner-add ml-0.5 flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full"
                 >
-                  <Plus className={`h-3 w-3 transition-transform ${inMix ? 'rotate-45' : ''}`} />
+                  <Plus className={`h-3 w-3 motion-safe:transition-transform ${inMix ? 'rotate-45' : ''}`} />
                 </button>
               </div>
             );

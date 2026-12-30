@@ -244,14 +244,13 @@ export const MatchDialog: React.FC<MatchDialogProps> = ({
     onNotify(msg);
   };
 
-  const brandColor = `var(--ty-rose, ${singer.theme.accent})`;
   const hasAnyHits = Boolean(result && (result.exact.length > 0 || result.possible.length > 0));
 
   return (
     <dialog
       ref={dialogRef}
       aria-labelledby="match-dialog-title"
-      className="mix-modal mix-modal--wide sea-dialog dossier"
+      className="mix-modal mix-modal--wide sea-dialog sb-panel dossier"
       onCancel={(e) => {
         e.preventDefault();
         onClose();
@@ -260,15 +259,15 @@ export const MatchDialog: React.FC<MatchDialogProps> = ({
         if (e.target === dialogRef.current) onClose();
       }}
     >
-      <div className="mix-modal-inner sea-dialog-inner" style={{ background: singer.theme.noticeGradient }}>
-        <header className="flex items-center justify-between gap-3 border-b border-[var(--hairline)] px-5 py-4">
+      <div className="mix-modal-inner sea-dialog-inner">
+        <header className="sb-panel-head">
           <div className="flex min-w-0 items-center gap-2.5">
             {cardMode && (
               <button
                 type="button"
                 aria-label="返回匹配结果"
                 onClick={() => setCardMode(false)}
-                className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white/85 text-[var(--text-primary)] ring-1 ring-black/8 hover:bg-white"
+                className="sb-round"
               >
                 <ArrowLeft className="h-4 w-4" />
               </button>
@@ -276,11 +275,11 @@ export const MatchDialog: React.FC<MatchDialogProps> = ({
             <div className="min-w-0">
               <h2
                 id="match-dialog-title"
-                className="font-display-serif truncate text-[19px] font-semibold text-[var(--text-primary)]"
+                className="font-display-serif truncate text-[19px] font-semibold text-[var(--sb-ink,var(--text-primary))]"
               >
                 {cardMode ? '声场契合度小卡' : `歌单碰一碰 · ${singer.name}`}
               </h2>
-              <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
+              <p className="mt-0.5 text-[12px] text-[var(--sb-sub,var(--text-secondary))]">
                 {cardMode
                   ? '1080 × 1440 px 高清分享卡片'
                   : '粘贴网易云 / QQ音乐分享文案或歌名列表，纯本地即时比对，不上传原文'}
@@ -292,7 +291,7 @@ export const MatchDialog: React.FC<MatchDialogProps> = ({
             type="button"
             aria-label="关闭歌单碰一碰"
             onClick={onClose}
-            className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white/85 text-[var(--text-secondary)] ring-1 ring-black/8 hover:bg-white hover:text-[var(--text-primary)]"
+            className="sb-round"
           >
             <X className="h-4 w-4" />
           </button>
@@ -303,8 +302,7 @@ export const MatchDialog: React.FC<MatchDialogProps> = ({
             <div
               role="status"
               aria-live="polite"
-              className="flex items-center justify-center gap-1.5 rounded-full bg-white/95 px-3.5 py-1.5 text-[12px] font-medium shadow-xs ring-1 ring-black/8"
-              style={{ color: brandColor }}
+              className="flex items-center justify-center gap-1.5 sb-chip sb-emphasis px-3.5 py-1.5 text-[12px] font-medium"
             >
               <Check className="h-3.5 w-3.5 shrink-0" />
               <span className="truncate">{localNotice}</span>
@@ -315,11 +313,11 @@ export const MatchDialog: React.FC<MatchDialogProps> = ({
             <div className="space-y-3">
               <div className="mix-preview-stage" aria-busy={cardRendering}>
                 {cardError ? (
-                  <p role="alert" className="text-[13px] text-[var(--text-secondary)]">
+                  <p role="alert" className="text-[13px] text-[var(--sb-sub,var(--text-secondary))]">
                     契合度小卡绘制失败，请返回重试
                   </p>
                 ) : cardRendering || !cardUrl ? (
-                  <p className="text-[13px] text-[var(--text-secondary)]">正在绘制契合度小卡…</p>
+                  <p className="text-[13px] text-[var(--sb-sub,var(--text-secondary))]">正在绘制契合度小卡…</p>
                 ) : (
                   <img src={cardUrl} alt={`与 ${singer.name} 的声场契合度小卡`} />
                 )}
@@ -335,10 +333,10 @@ export const MatchDialog: React.FC<MatchDialogProps> = ({
                   onChange={(e) => setRawText(e.target.value)}
                   aria-label="粘贴你的歌单文本"
                   placeholder={'粘贴歌单或分享文本，例如：\n01.《天后》- 陈势安\n周杰伦 / 花海\n网易云音乐分享《泡沫》 https://...'}
-                  className="w-full resize-y rounded-2xl bg-white/92 px-3.5 py-3 text-[16px] leading-relaxed text-[var(--text-primary)] ring-1 ring-black/[0.08] placeholder:text-[var(--text-secondary)]/75 focus:ring-2 focus:ring-[var(--accent)] focus:outline-none sm:text-[13.5px]"
+                  className="sb-field w-full resize-y px-3.5 py-3 text-[16px] leading-relaxed sm:text-[13.5px]"
                 />
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11.5px] text-[var(--text-secondary)]">
+                  <span className="text-[11.5px] text-[var(--sb-sub,var(--text-secondary))]">
                     关闭弹窗后自动清空输入，绝不保存或上传
                   </span>
                   <div className="flex items-center gap-2">
@@ -350,7 +348,7 @@ export const MatchDialog: React.FC<MatchDialogProps> = ({
                           setResult(null);
                           setSelectedIds(new Set());
                         }}
-                        className="cursor-pointer rounded-full px-3 py-1.5 text-[12.5px] text-[var(--text-secondary)] hover:bg-black/[0.05] hover:text-[var(--text-primary)]"
+                        className="cursor-pointer rounded-full px-3 py-1.5 text-[12.5px] text-[var(--sb-sub,var(--text-secondary))] sb-quiet"
                       >
                         清空
                       </button>
@@ -359,8 +357,7 @@ export const MatchDialog: React.FC<MatchDialogProps> = ({
                       type="button"
                       disabled={!rawText.trim() || matching}
                       onClick={handleRunMatch}
-                      className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-full px-4 text-[13px] font-medium text-white transition-opacity hover:opacity-92 disabled:cursor-not-allowed disabled:opacity-45"
-                      style={{ backgroundColor: brandColor }}
+                      className="sb-primary min-h-10 px-4 text-[13px]"
                     >
                       <Sparkles className="h-3.5 w-3.5" />
                       <span>{matching ? '比对中…' : '开始碰一碰'}</span>
@@ -387,40 +384,36 @@ export const MatchDialog: React.FC<MatchDialogProps> = ({
         </div>
 
         {cardMode ? (
-          <footer className="flex flex-wrap items-center gap-2 border-t border-[var(--hairline)] bg-white/75 px-5 py-3.5">
+          <footer className="sb-panel-foot">
             <button
               type="button"
               disabled={!cardBlob}
               onClick={handleCopyCardImage}
-              className="inline-flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-white px-4 text-[13px] font-medium text-[var(--text-primary)] ring-1 ring-black/10 transition-colors hover:bg-black/[0.02] disabled:cursor-not-allowed disabled:opacity-45"
+              className="sb-secondary flex-1"
             >
-              {cardCopied ? <Check className="h-4 w-4 text-[#1D8A5E]" /> : <Copy className="h-4 w-4" />}
+              {cardCopied ? <Check className="h-4 w-4 sb-emphasis" /> : <Copy className="h-4 w-4" />}
               <span>{cardCopied ? '已复制小卡' : '复制图片'}</span>
             </button>
             <a
               href={cardUrl || undefined}
               download={`${sanitizeFilename(singer.id, 'match')}_match_card.png`}
               aria-disabled={!cardUrl}
-              className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-full px-4 text-[13px] font-medium text-white transition-opacity ${
-                cardUrl ? 'cursor-pointer hover:opacity-92' : 'pointer-events-none opacity-45'
-              }`}
-              style={{ backgroundColor: brandColor }}
+              className="sb-primary flex-1"
             >
               <Download className="h-4 w-4" />
               <span>下载高清 PNG</span>
             </a>
           </footer>
         ) : hasAnyHits ? (
-          <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--hairline)] bg-white/78 px-5 py-3">
-            <span className="text-[12px] text-[var(--text-secondary)]">
-              已选 <strong className="font-mono-num text-[var(--text-primary)]">{selectedIds.size}</strong> 首
+          <footer className="sb-panel-foot">
+            <span className="sb-tag px-2.5 py-1 text-[12px]">
+              已选 <strong className="font-mono-num text-[var(--sb-ink,var(--text-primary))]">{selectedIds.size}</strong> 首
             </span>
             <button
               type="button"
               disabled={selectedIds.size === 0}
               onClick={handleImportSelected}
-              className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full px-5 text-[13px] font-medium text-white transition-opacity hover:opacity-92 disabled:cursor-not-allowed disabled:opacity-40"
-              style={{ backgroundColor: brandColor }}
+              className="sb-primary"
             >
               <Plus className="h-4 w-4" />
               <span>导入选中 {selectedIds.size} 首到待点夹</span>

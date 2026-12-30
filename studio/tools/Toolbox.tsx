@@ -113,7 +113,7 @@ export function Toolbox({
             <ArrowLeft />
             返回工具箱
           </button>
-          <div className="row" style={{ gap: 6 }}>
+          <div className="row toolTabs">
             {(
               [
                 ['obs', 'OBS 挂件'],
@@ -225,17 +225,15 @@ export function Toolbox({
             </div>
           </section>
 
-          {canSyncStage && <section className="sheet">
-            <div className="utilityRow">
-              <div className="utilityMain">
-                <span className="tileIcon"><Mail /></span>
-                <div>
-                  <h3>棉花糖 · 匿名收信箱</h3>
-                  <p>为每场活动单独收信，分享二维码，精选来信并在直播时读信。</p>
-                </div>
+          {canSyncStage && <section className="utilityRow mailboxEntry">
+            <div className="utilityMain">
+              <span className="tileIcon"><Mail /></span>
+              <div>
+                <h3>棉花糖 · 匿名收信箱</h3>
+                <p>为每场活动单独收信，分享二维码，精选来信并在直播时读信。</p>
               </div>
-              <button type="button" className="btn primary sm" onClick={() => onSelectSection('mallow')}>打开收信箱</button>
             </div>
+            <button type="button" className="btn primary sm" onClick={() => onSelectSection('mallow')}>打开收信箱</button>
           </section>}
 
           {/* Publishing & Share Utilities */}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Check, Download, Link2, X } from 'lucide-react';
 import { safeLoadFonts } from '../../shared/abort';
 import { sanitizeFilename } from '../../shared/canvasUtils';
@@ -111,18 +111,19 @@ function QrDesign({ singer, activity, onClose, requestAvatar, url = songbookUrl(
   const downloadFile = `${sanitizeFilename(activity || singer.id, 'songlist')}${card ? '_qr_card.png' : '_avatar_qr.png'}`;
 
   return (
-    <dialog className="qr-share sea-dialog" ref={dialog} aria-labelledby="qr-heading"
+    <dialog className="qr-share share-panel sea-dialog" ref={dialog} aria-labelledby="qr-heading"
+      style={{ '--share-accent': singer.theme.accent, '--share-wash': singer.theme.noticeGradient } as CSSProperties}
       onCancel={(event) => { event.preventDefault(); requestClose(); }}
       onClick={event => { if (event.target === dialog.current) requestClose(); }}>
-      <div className="sea-dialog-inner" style={{ background: singer.theme.noticeGradient }}>
+      <div className="sea-dialog-inner">
         <header>
           <div>
             <small>DAYLIGHT SOUND FIELD</small>
             <h2 id="qr-heading">{activity || singer.name || '未命名'} · 专属二维码</h2>
           </div>
-          <button aria-label="关闭二维码" onClick={requestClose}><X /></button>
+          <button className="share-close" aria-label="关闭二维码" onClick={requestClose}><X /></button>
         </header>
-        <div className="qr-formats" role="group" aria-label="选择图片样式">
+        <div className="qr-formats share-segments" role="group" aria-label="选择图片样式">
           <button aria-pressed={!card} onClick={() => { if (card) { setPng(''); setCard(false); } }}>{activity ? '艺术二维码' : 'OBS 头像二维码'}（1:1）</button>
           <button aria-pressed={card} onClick={() => { if (!card) { setPng(''); setCard(true); } }}>{activity ? '活动宣传卡' : '画册扫码纪念卡'}（3:4）</button>
         </div>
@@ -135,6 +136,7 @@ function QrDesign({ singer, activity, onClose, requestAvatar, url = songbookUrl(
           <p>{card ? '1080 × 1440' : '1200 × 1200'} px　·　{new URL(url).host}</p>}
         <div className="qr-actions">
           <a
+            className="share-action share-primary"
             href={png || undefined}
             aria-disabled={!png}
             tabIndex={png ? undefined : -1}
@@ -143,7 +145,7 @@ function QrDesign({ singer, activity, onClose, requestAvatar, url = songbookUrl(
           >
             <Download />下载高清 PNG
           </a>
-          <button onClick={copyLink}>
+          <button className="share-action" onClick={copyLink}>
             {copy === 'done' ? <><Check />链接已复制</> : <><Link2 />{activity ? '复制活动链接' : '复制歌单链接'}</>}
           </button>
         </div>

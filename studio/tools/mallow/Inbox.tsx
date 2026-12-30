@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Download, MailOpen } from 'lucide-react';
 import type { Box, Letter } from '../../../shared/mallow';
 import { closeModalDialog, openModalDialog } from '../../../src/utils/dialog';
 import { useWakeLock } from '../useWakeLock';
@@ -54,7 +55,7 @@ function LetterActions({ row, act, download, busy }: Controls & { row: Letter })
   return <>
     {options.map(action => <button key={action} className="btn sm" disabled={busy}
       onClick={() => act(action, [row])}>{actions[action]}</button>)}
-    <button className="btn sm primary" disabled={busy} onClick={() => download(row)}>导出图片</button>
+    <button className="btn sm primary" disabled={busy} onClick={() => download(row)}><Download aria-hidden="true" />导出图片</button>
   </>;
 }
 
@@ -91,17 +92,22 @@ function Preview({ title, rows, index, setIndex, picks, switchScope, more, nextP
   return <dialog ref={dialog} className="mallowReader" aria-label="预览读信"
     onCancel={close} onClick={e => { if (e.target === dialog.current) close(); }}>
     <div className="readerLayout">
-      <div className="line">
+      <div className="line readerHeader">
+        <MailOpen aria-hidden="true" />
         <strong>{title}</strong>
         <button className="btn sm" onClick={close}>关闭</button>
       </div>
-      <div className="row">
-        <button className="btn sm" aria-pressed={!picks} disabled={controls.busy || !picks} onClick={switchScope}>当前列表</button>
-        <button className="btn sm" aria-pressed={picks} disabled={controls.busy || picks} onClick={switchScope}>仅精选未归档</button>
-        <button className="btn sm" aria-label="减小字号" disabled={size <= 16} onClick={() => setSize(size - 2)}>A−</button>
-        <button className="btn sm" aria-label="增大字号" disabled={size >= 48} onClick={() => setSize(size + 2)}>A+</button>
-        <button className="btn sm" aria-pressed={wake.active} onClick={() => void (wake.active ? wake.release() : wake.acquire())}>
-          {wake.active ? '常亮中' : '防熄屏'}</button>
+      <div className="line readerTools">
+        <div className="row readerScope">
+          <button className="btn sm" aria-pressed={!picks} disabled={controls.busy || !picks} onClick={switchScope}>当前列表</button>
+          <button className="btn sm" aria-pressed={picks} disabled={controls.busy || picks} onClick={switchScope}>仅精选未归档</button>
+        </div>
+        <div className="row">
+          <button className="btn sm" aria-label="减小字号" disabled={size <= 16} onClick={() => setSize(size - 2)}>A−</button>
+          <button className="btn sm" aria-label="增大字号" disabled={size >= 48} onClick={() => setSize(size + 2)}>A+</button>
+          <button className="btn sm" aria-pressed={wake.active} onClick={() => void (wake.active ? wake.release() : wake.acquire())}>
+            {wake.active ? '常亮中' : '防熄屏'}</button>
+        </div>
       </div>
       {wake.message && <small>{wake.message}</small>}
       {error && <small role="alert">{error}</small>}
@@ -109,10 +115,10 @@ function Preview({ title, rows, index, setIndex, picks, switchScope, more, nextP
         {row ? row.body : controls.busy ? '正在取信…' : '这个范围还没有来信'}
       </div>
       {row && <>
-        <div className="line"><b>—— {signature(row)}</b><small>{received(row)}</small></div>
-        <div className="row"><LetterActions row={row} {...controls} /></div>
+        <div className="line readerSignature"><b>—— {signature(row)}</b><small>{received(row)}</small></div>
+        <div className="row readerActions"><LetterActions row={row} {...controls} /></div>
       </>}
-      <div className="line">
+      <div className="line readerPager">
         <button className="btn sm" disabled={index <= 0} onClick={prev}>← 上一封</button>
         <small>{row ? index + 1 : 0} / {rows.length}{more ? '+' : ''}</small>
         <button className="btn sm" disabled={index + 1 >= rows.length && (!more || controls.busy)} onClick={next}>下一封 →</button>
@@ -233,13 +239,13 @@ export function Inbox({ singer, requestAvatar, api, box, update, reload, disable
     setAdvance(move);
     setCursor(rows.at(-1)!.id);
   };
-  return <section className="sheet">
+  return <section className="sheet mallowInbox">
     <div className="line">
       <h2>来信 · {box.total} / 2,000</h2>
       <small>未读 {box.unread} · 精选 {box.featured} · 所有来信在收到 90 天后自动删除</small>
     </div>
-    <div className="line">
-      <div className="row">
+    <div className="line mallowToolbar">
+      <div className="row mallowFilters">
         {Object.entries(filters).map(([key, label]) =>
           <button className="btn sm" key={key} aria-pressed={filter === key} disabled={busy}
             onClick={() => { if (key !== filter) { resetPage(); setFilter(key); } }}>{label}</button>)}
@@ -261,14 +267,19 @@ export function Inbox({ singer, requestAvatar, api, box, update, reload, disable
         <button key={action} className={'btn sm' + (action === 'delete' ? ' danger' : '')}
           disabled={busy} onClick={() => act(action, chosen)}>{actions[action]}</button>)}
     </div>}
-    {!rows.length && !error && <p role="status">{working ? '正在取信…' : '这里还没有来信。'}</p>}
+    {!rows.length && !error && <p className="toolEmptyBox" role="status">{working ? '正在取信…' : '这里还没有来信。'}</p>}
     {rows.map((row, i) => <article className="mallowRow" key={row.id}>
       <input type="checkbox" aria-label={'选择第 ' + (i + 1) + ' 封'} checked={selected.includes(row.id)} disabled={busy}
         onChange={e => setSelected(e.target.checked ? [...selected, row.id] : selected.filter(id => id !== row.id))} />
       <button className="mallowSnippet" onClick={() => setIndex(i)}>
-        <strong>{signature(row)} · {row.is_read ? '已读' : '未读'}{row.featured ? ' · ★ 精选' : ''}{row.archived ? ' · 归档' : ''}</strong>
-        <small>{received(row)}</small>
-        <span>{row.body}</span>
+        <span className="mallowMeta">
+          <strong>{signature(row)}</strong>
+          <span className={row.is_read ? 'mallowTag' : 'mallowTag unread'}>{row.is_read ? '已读' : '未读'}</span>
+          {!!row.featured && <span className="mallowTag featured">★ 精选</span>}
+          {!!row.archived && <span className="mallowTag archived">归档</span>}
+          <small>{received(row)}</small>
+        </span>
+        <span className="mallowExcerpt">{row.body}</span>
       </button>
       <div className="row">
         <button className="btn sm" onClick={() => setIndex(i)}>预览读信</button>

@@ -258,7 +258,7 @@ export function BingoBoard({ singer, stage, onNotify }: BingoBoardProps) {
         </div>
       ) : (
         <>
-          <div className="line" style={{ fontSize: 13, color: 'var(--muted)' }}>
+          <div className="line bingoSummary">
             <span>
               已翻牌 <strong>{checkedCount} / 9</strong> · 已达成连线{' '}
               <strong>{completedLines.length}</strong> 条

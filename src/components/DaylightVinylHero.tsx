@@ -375,7 +375,7 @@ const MicroEqualizer: React.FC<{ active: boolean; color: string }> = ({ active, 
       {heights.map((h, i) => (
         <span
           key={i}
-          className="w-[2px] rounded-full transition-all duration-300"
+          className="w-[2px] rounded-full motion-safe:transition-[opacity,transform] motion-safe:duration-150"
           style={{
             height: `${Math.round(h * 13)}px`,
             backgroundColor: color,
@@ -477,7 +477,7 @@ const CatHeadIcon: React.FC<{ className?: string }> = ({ className = 'h-3.5 w-3.
 /**
  * 16:9 动态像素唱片封套 + 右侧微露旋转珍珠虹彩光盘
  * - 海报首帧秒出，视频加载完成后平滑淡入
- * - 离屏 / 切后台 / 弹窗打开自动暂停；用户手动暂停后不擅自恢复
+ * - 离屏、页面隐藏或弹窗打开时自动暂停，用户手动暂停后不擅自恢复
  * - 减弱动效或省流量模式下保持静态高清海报
  */
 const HeroMediaSleeve: React.FC<{
@@ -730,6 +730,7 @@ export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({
   const sheenRotate = useTransform(smoothX, [0, 1], [-48, 48]);
 
   const handlePointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    if (reducedMotion || e.pointerType === 'touch') return;
     const rect = heroRef.current?.getBoundingClientRect();
     if (!rect) return;
     mouseX.set(Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)));
@@ -749,7 +750,7 @@ export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({
       ref={heroRef}
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
-      className="relative overflow-hidden"
+      className="sb-hero relative overflow-hidden"
     >
       {/* Top-left subtle daylight window beam */}
       <div
@@ -782,14 +783,14 @@ export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({
 
       <div className="relative z-10 mx-auto max-w-[1160px] px-5 pt-5 pb-6 sm:px-8 sm:pt-7 sm:pb-8">
         {/* Top Navigation Row */}
-        {topBar}
+        <div className="sb-hero-nav">{topBar}</div>
 
         {/* Album Stage: Left Editorial Identity (or Liquid Dewdrop Glass Card) + Right Disc / Sleeve */}
         <div
           className={
             hasHeroMedia
               ? 'sea-stage mt-6 sm:mt-8'
-              : 'mt-6 flex flex-col-reverse items-center justify-between gap-6 sm:mt-8 sm:flex-row sm:items-center sm:gap-10'
+              : 'mt-6 flex flex-col-reverse items-center justify-between gap-6 sm:mt-8 sm:flex-row sm:gap-5 lg:gap-10'
           }
         >
           {presentation?.glassIdentityCard ? (
@@ -868,12 +869,8 @@ export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({
 
               {/* Liquid Dewdrop Frosted-Glass Calling Card */}
               <div
-                className="relative z-10 overflow-hidden rounded-[28px] px-5 py-5 text-center sm:px-6 sm:py-6 md:text-left lg:px-7"
+                className="sb-identity relative z-10 overflow-hidden p-5 text-center sm:p-6 md:text-left lg:px-7"
                 style={{
-                  background:
-                    'linear-gradient(140deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 246, 250, 0.46) 54%, rgba(240, 240, 255, 0.42) 100%)',
-                  backdropFilter: 'blur(16px) saturate(125%)',
-                  WebkitBackdropFilter: 'blur(16px) saturate(125%)',
                   boxShadow:
                     '0 18px 44px rgba(138, 86, 124, 0.12), 0 4px 14px rgba(108, 100, 158, 0.07), inset 0 1.5px 1.5px rgba(255, 255, 255, 0.96), inset 1.5px 0 2px rgba(255, 255, 255, 0.72), inset 0 -10px 20px rgba(234, 166, 200, 0.11), inset -1.5px -1.5px 4px rgba(186, 178, 236, 0.2)',
                 }}
@@ -911,8 +908,7 @@ export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({
                   <svg
                     viewBox="0 0 140 96"
                     aria-hidden="true"
-                    className="pointer-events-none absolute right-3 bottom-2 z-0 h-20 w-28 opacity-[0.09]"
-                    style={{ color: 'var(--ty-rose, #99385F)' }}
+                    className="pointer-events-none absolute right-3 bottom-2 z-0 h-20 w-28 opacity-[0.09] sb-emphasis"
                   >
                     <g transform="translate(10 56) rotate(-22) scale(0.76)">
                       <ellipse cx="14" cy="18" rx="9" ry="7.4" fill="currentColor" />
@@ -954,22 +950,21 @@ export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: -6 }}
                       transition={{ duration: 0.32 }}
-                      className="mt-2.5 text-[14px] leading-relaxed text-[#46394E] sm:text-[15px]"
+                      className="mt-3 wrap-anywhere text-[14px] leading-relaxed text-[var(--sb-sub,var(--text-secondary))] sm:text-[15px]"
                     >
                       「{singer.bio}」
                     </motion.p>
                   </AnimatePresence>
 
-                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-[12px] text-[#5B4962] md:justify-start">
+                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-[12px] md:justify-start">
                     <span
-                      className="font-mono-num inline-flex items-center gap-1.5 rounded-full bg-white/82 px-3 py-1 text-[11px] font-semibold tracking-[0.1em] uppercase ring-1 ring-white/90"
-                      style={{ color: 'var(--ty-rose, #99385F)' }}
+                      className="sb-chip sb-emphasis font-mono-num inline-flex items-center gap-1.5 px-3 py-1 text-[11px] font-semibold tracking-[0.1em] uppercase"
                     >
                       {presentation.catMotifs && <CatPawIcon className="h-3 w-3 opacity-85" />}
                       <span>{singer.songs.length} 首收录</span>
                     </span>
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white/64 px-3 py-1 text-[12px] text-[#4C3D54] ring-1 ring-white/85">
-                      {presentation.catMotifs && <CatHeadIcon className="h-3 w-3 text-[#99385F]" />}
+                    <span className="sb-chip inline-flex items-center gap-1.5 px-3 py-1 wrap-anywhere">
+                      {presentation.catMotifs && <CatHeadIcon className="h-3 w-3 sb-emphasis" />}
                       <span>{singer.subtitle}</span>
                     </span>
                   </div>
@@ -977,7 +972,7 @@ export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({
               </div>
             </div>
           ) : (
-            <div className={`w-full text-center sm:text-left ${hasHeroMedia ? 'sm:w-[48%]' : 'sm:w-[54%]'}`}>
+            <div className={`sb-identity w-full min-w-0 max-w-[520px] p-5 text-center sm:px-4 sm:text-left md:p-6 lg:px-7 ${hasHeroMedia ? 'sm:w-[48%]' : 'sm:w-[54%]'}`}>
               {presentation?.titleStyle === 'sakura-signature' ? (
                 <SakuraSignatureTitle
                   text={singer.name}
@@ -995,23 +990,19 @@ export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -6 }}
                   transition={{ duration: 0.32 }}
-                  className="mt-3 text-[14.5px] leading-relaxed text-[var(--text-secondary)] sm:text-[15.5px]"
+                  className="mt-3 wrap-anywhere text-[14px] leading-relaxed text-[var(--sb-sub,var(--text-secondary))] sm:text-[15px]"
                 >
                   「{singer.bio}」
                 </motion.p>
               </AnimatePresence>
 
-              <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[12px] text-[var(--text-secondary)] sm:justify-start">
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-[12px] sm:justify-start">
                 <span
-                  className="font-mono-num inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium tracking-[0.14em] uppercase"
-                  style={{
-                    backgroundColor: singer.theme.accentSoft,
-                    color: singer.theme.accent,
-                  }}
+                  className="sb-chip sb-emphasis font-mono-num inline-flex items-center gap-1.5 px-3 py-1 text-[11px] font-semibold tracking-[0.1em] uppercase"
                 >
                   {singer.songs.length} SONGS · REPERTOIRE
                 </span>
-                <span className="text-[12.5px]">{singer.subtitle}</span>
+                <span className="sb-chip px-3 py-1 wrap-anywhere">{singer.subtitle}</span>
               </div>
             </div>
           )}
@@ -1029,7 +1020,7 @@ export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({
           <div
             className="relative flex shrink-0 items-center justify-center sm:pr-6"
             style={{ perspective: 900 }}
-            onPointerEnter={() => setDiscHovered(true)}
+            onPointerEnter={(e) => setDiscHovered(!reducedMotion && e.pointerType !== 'touch')}
             onPointerLeave={() => setDiscHovered(false)}
           >
             <AnimatePresence mode="wait">
@@ -1230,19 +1221,12 @@ export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({
             transition={{ duration: 0.35 }}
             onPointerEnter={() => setRadioHovered(true)}
             onPointerLeave={() => setRadioHovered(false)}
-            className={`relative ${presentation?.mascot ? 'mt-9 md:mt-10 md:flex-row md:items-center md:px-5' : 'mt-7 sm:flex-row sm:items-center sm:px-5'} flex flex-col justify-between gap-3 rounded-2xl px-4 py-3 backdrop-blur-md transition-shadow duration-300`}
-            style={{
-              background: presentation?.mascot
-                ? 'var(--ty-glass, rgba(255, 255, 255, 0.72))'
-                : 'rgba(255, 255, 255, 0.56)',
-              border: presentation?.mascot ? '1px solid var(--ty-line, rgba(112, 71, 99, 0.13))' : undefined,
-              boxShadow: presentation?.mascot
-                ? 'var(--ty-shadow-md), inset 0 1px 0 rgba(255, 255, 255, 0.94)'
-                : '0 10px 32px rgba(98, 127, 206, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.85)',
-            }}
+            className={`sb-radio relative flex flex-col justify-between gap-3 px-4 py-3 ${
+              presentation?.mascot ? 'mt-9 md:mt-10 md:flex-row md:items-center md:px-5' : 'mt-7 sm:flex-row sm:items-center sm:px-5'
+            }`}
           >
             {/* Dedicated resident mascot seat fused into the left end of the radio bar (never collides with Hero card) */}
-            <div className={`relative z-10 flex min-w-0 flex-1 flex-col items-start gap-2 ${presentation?.mascot ? 'md:flex-row md:items-center md:gap-3.5' : 'sm:flex-row sm:items-center sm:gap-3.5'}`}>
+            <div className={`relative z-10 flex min-w-0 max-w-full flex-1 flex-col items-start gap-2 ${presentation?.mascot ? 'md:flex-row md:items-center md:gap-3.5' : 'sm:flex-row sm:items-center sm:gap-3.5'}`}>
               {presentation?.mascot && (
                 <button
                   type="button"
@@ -1273,26 +1257,28 @@ export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({
                 </button>
               )}
 
-              <div className={`flex min-w-0 flex-1 flex-col items-start gap-2 ${presentation?.mascot ? 'lg:flex-row lg:items-center lg:gap-3' : 'sm:flex-row sm:items-center sm:gap-3'}`}>
-                <div className="flex shrink-0 items-center gap-2 rounded-full bg-white/90 px-3 py-1 shadow-[0_2px_8px_rgba(35,40,52,0.05)] ring-1 ring-black/[0.04]">
+              <div className="flex min-w-0 max-w-full flex-1 flex-col items-start gap-2 lg:flex-row lg:items-center lg:gap-3">
+                <div className="sb-chip flex max-w-full shrink-0 items-center gap-2 px-3 py-1">
                   <MicroEqualizer
                     active={!reducedMotion && (radioHovered || discHovered)}
                     color={singer.theme.eqColor || '#FB7299'}
                   />
                   {presentation?.catMotifs && (
-                    <CatPawIcon className="h-3 w-3 text-[#99385F] opacity-85" />
+                    <CatPawIcon className="h-3 w-3 sb-emphasis opacity-85" />
                   )}
-                  <span className="text-[12px] font-medium text-[#342C41]">
+                  <span className="wrap-anywhere text-[12px] font-medium">
                     {singer.radioLabel}
                   </span>
                 </div>
-                <p className="text-balance text-[13px] leading-relaxed text-[#46394E] sm:text-[13.5px]">
+                <p className="text-balance wrap-anywhere text-[13px] leading-relaxed text-[var(--sb-ink,var(--text-primary))] sm:text-[13.5px]">
                   {singer.announcement}
                 </p>
               </div>
             </div>
 
-            <div className={singer.dossier ? 'relative z-10 flex shrink-0 flex-wrap items-center gap-2 sm:max-lg:flex-col' : 'contents'}>
+            <div className={`sb-radio-actions relative z-10 flex max-w-full shrink-0 flex-wrap items-center gap-2 ${
+              presentation?.mascot ? 'md:max-lg:flex-col' : 'sm:max-lg:flex-col'
+            }`}>
               {singer.dossier && (
                 <DossierCard
                   key={singer.id}
@@ -1305,26 +1291,18 @@ export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({
                 />
               )}
               {singer.spaceUrl ? (
-                <motion.a
+                <a
                   href={singer.spaceUrl}
                   target="_blank"
                   rel="noreferrer"
-                  whileHover={{ scale: 1.025 }}
-                  whileTap={{ scale: 0.96 }}
-                  className="inline-flex shrink-0 items-center justify-center gap-1 self-start rounded-full px-4 py-1.5 text-[12px] font-medium text-white shadow-[0_4px_14px_rgba(59,94,145,0.24)] sm:self-auto"
-                  style={{
-                    background:
-                      singer.theme.ctaGradient || 'linear-gradient(90deg, #FF76A0 0%, #FB7299 100%)',
-                  }}
+                  className="sb-primary max-w-full shrink-0 px-4 py-1.5 wrap-anywhere"
                 >
                   <span>{getSpaceCtaLabel(singer.spaceUrl)}</span>
                   <ArrowUpRight className="h-3.5 w-3.5" />
-                </motion.a>
+                </a>
               ) : singer.uid ? (
-                <motion.button
+                <button
                   type="button"
-                  whileHover={{ scale: 1.025 }}
-                  whileTap={{ scale: 0.96 }}
                   onClick={async () => {
                     const ok = await copyToClipboard(singer.uid);
                     if (ok) {
@@ -1333,11 +1311,7 @@ export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({
                       uidTimerRef.current = window.setTimeout(() => setUidCopied(false), 2000);
                     }
                   }}
-                  className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 self-start rounded-full px-4 py-1.5 text-[12px] font-medium text-white shadow-[0_4px_14px_rgba(59,94,145,0.24)] sm:self-auto"
-                  style={{
-                    background:
-                      singer.theme.ctaGradient || 'linear-gradient(90deg, #FF76A0 0%, #FB7299 100%)',
-                  }}
+                  className="sb-primary max-w-full shrink-0 px-4 py-1.5 wrap-anywhere"
                 >
                   {uidCopied ? (
                     <>
@@ -1353,7 +1327,7 @@ export const DaylightVinylHero: React.FC<DaylightVinylHeroProps> = ({
                       <Copy className="h-3.5 w-3.5 opacity-90" />
                     </>
                   )}
-                </motion.button>
+                </button>
               ) : null}
             </div>
           </motion.div>

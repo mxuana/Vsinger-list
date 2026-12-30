@@ -518,7 +518,7 @@ export function MarathonEditor({
             )}
 
             {ineligiblePins.length > 0 && (
-              <small style={{ color: '#a62c3c', display: 'block', marginTop: 6 }}>
+              <small className="pinWarning">
                 提示：{ineligiblePins.map((s) => `《${s.title}》`).join('、')} 不符合当前风格或档位筛选，生成时不会置顶。
               </small>
             )}

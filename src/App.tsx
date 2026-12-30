@@ -22,7 +22,7 @@ import { BiliBadgeType, SongItem } from './types';
 import { MallowPage } from './components/MallowPage';
 import { useCatalog } from './useCatalog';
 import { DaylightVinylHero } from './components/DaylightVinylHero';
-import { SongRow } from './components/SongRow';
+import { SignatureMarkIcon, SongRow } from './components/SongRow';
 import { formatSongCommand, getUniversalGiftSignature, matchesPrice, songBadges } from '../shared/songs';
 import { getStyleDotColor } from '../shared/styles';
 import { copyToClipboard } from '../shared/clipboard';
@@ -570,7 +570,7 @@ function Songbook({
         const snap = reducedMotion || !st.visible || dx > 12 || dy > 180;
         g.style.transition = snap
           ? 'opacity 95ms ease-out'
-          : 'transform 120ms cubic-bezier(0.16, 1, 0.3, 1), opacity 100ms ease-out';
+          : 'transform 120ms var(--sb-ease), opacity 100ms ease-out';
         if (Math.abs(w - st.w) > 0.5) {
           g.style.width = `${w}px`;
           st.w = w;
@@ -920,24 +920,30 @@ function Songbook({
 
   const isTangyu = singer?.id === 'tangyu';
 
-  const tangyuStylePills = useMemo(() => {
-    if (!isTangyu || !singer) return [];
+  const styleNames = useMemo(() => {
+    const allNames = new Set<string>();
+    for (const song of orderedSongs) allNames.add(song.style);
+    const names = Array.from(allNames);
+    return isTangyu
+      ? [
+          ...TANGYU_STYLE_ORDER.filter((name) => allNames.has(name)),
+          ...names.filter((name) => !TANGYU_STYLE_ORDER.includes(name)),
+        ]
+      : names;
+  }, [isTangyu, orderedSongs]);
+
+  const stylePills = useMemo(() => {
+    if (!singer) return [];
     const counts = new Map<string, number>();
     for (const song of baseFilteredSongs) {
       counts.set(song.style, (counts.get(song.style) ?? 0) + 1);
     }
-    const allNames = new Set<string>();
-    for (const song of orderedSongs) allNames.add(song.style);
-    const orderedNames = [
-      ...TANGYU_STYLE_ORDER.filter((name) => allNames.has(name)),
-      ...Array.from(allNames).filter((name) => !TANGYU_STYLE_ORDER.includes(name)),
-    ];
-    return orderedNames.map((name) => ({
+    return styleNames.map((name) => ({
       name,
       count: counts.get(name) ?? 0,
       color: getStyleDotColor(name, singer.theme.accent),
     }));
-  }, [isTangyu, singer, baseFilteredSongs, orderedSongs]);
+  }, [singer, baseFilteredSongs, styleNames]);
 
   const filteredSongs = useMemo(() => {
     if (!activeStyle || viewMode === 'style') return baseFilteredSongs;
@@ -1164,7 +1170,8 @@ function Songbook({
       : 'grid grid-cols-2 gap-x-3 gap-y-0.5 sm:grid-cols-3 sm:gap-x-4 lg:grid-cols-4 xl:grid-cols-5'
     : 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,240px),1fr))] gap-x-3 gap-y-0.5 sm:gap-x-4';
 
-  const brandAccent = `var(--ty-rose, ${singer.theme.accent})`;
+  const brandAccent = 'var(--sb-accent-ink)';
+  const signatureMark = getSignatureMark(singer.id);
   const dockActive = mix.count > 0 || picking;
 
   return (
@@ -1174,21 +1181,7 @@ function Songbook({
       className="relative min-h-screen w-full overflow-x-clip transition-colors duration-[650ms]"
     >
       {/* ================= ZERO-BLUR GPU-FRIENDLY AMBIENT WATERCOLOR WASH ================= */}
-      <div
-        aria-hidden="true"
-        className="sea-paper pointer-events-none fixed inset-0 z-0"
-        style={
-          isTangyu
-            ? undefined
-            : {
-                background: `
-                  radial-gradient(circle at 6% 48%, ${singer.theme.causticColors[0]}48 0%, transparent 42%),
-                  radial-gradient(circle at 94% 62%, ${singer.theme.causticColors[2]}48 0%, transparent 44%),
-                  radial-gradient(circle at 46% 98%, ${singer.theme.causticColors[1]}42 0%, transparent 46%)
-                `,
-              }
-        }
-      />
+      <div aria-hidden="true" className="sea-paper pointer-events-none fixed inset-0 z-0" />
 
       {/* ================= UNIFIED DAYLIGHT RECORD STAGE (DEDICATED SINGER) ================= */}
       <DaylightVinylHero
@@ -1222,7 +1215,7 @@ function Songbook({
       {/* ================= COMPACT 48PX TRULY-STICKY COMMAND BAR + NEEDLE PROGRESS ================= */}
       <div
         ref={stickyBarRef}
-        className="sea-toolbar sticky top-0 z-20 border-b border-[var(--hairline)] bg-[var(--bg-page)]/96 transition-colors duration-300"
+        className="sea-toolbar sticky top-0 z-20"
       >
         <div className="mx-auto flex min-h-[48px] max-w-[1160px] flex-wrap items-center justify-between gap-2 px-4 py-2 sm:gap-3 sm:px-8">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 sm:gap-x-5">
@@ -1284,13 +1277,13 @@ function Songbook({
 
             {/* Living Chapter Pill + Lightweight TOC Dropdown (in style mode) */}
             {viewMode === 'style' && styleGroups.length > 1 && (
-              <div ref={tocContainerRef} className="relative">
+              <div ref={tocContainerRef} className="sm:relative">
                 <button
                   type="button"
                   aria-expanded={tocOpen}
                   aria-label="切换风格章节目录"
                   onClick={() => setTocOpen((v) => !v)}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white/88 px-2.5 py-1 text-[12px] font-medium text-[var(--text-primary)] shadow-[0_1px_6px_rgba(35,40,52,0.05)] ring-1 ring-black/[0.06] transition-colors hover:bg-white active:scale-[0.97]"
+                  className="sea-style-pill inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-medium active:scale-[0.97]"
                 >
                   <span
                     className="h-2 w-2 shrink-0 rounded-full"
@@ -1312,7 +1305,7 @@ function Songbook({
                 {tocOpen && (
                   <div
                     role="menu"
-                    className="check-pop absolute top-full right-0 z-30 mt-2 w-52 max-w-[calc(100vw-24px)] overflow-hidden rounded-2xl border border-white/95 bg-white/96 p-1.5 shadow-[0_14px_36px_rgba(35,40,52,0.12)] backdrop-blur-md sm:right-auto sm:left-0"
+                    className="check-pop absolute top-full right-4 z-30 mt-2 max-h-[60dvh] w-52 max-w-[calc(100vw-24px)] origin-top-right overflow-y-auto rounded-2xl border border-[var(--sb-line)] bg-[var(--sb-paper-light)] p-1.5 shadow-[var(--sb-shadow-md)] sm:right-auto sm:left-0 sm:origin-top-left"
                   >
                     {styleGroups.map((group) => {
                       const isCur = group.name === activeChapter;
@@ -1324,7 +1317,7 @@ function Songbook({
                           onClick={() => scrollToChapter(group.name)}
                           className="flex w-full cursor-pointer items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-[12.5px] transition-colors hover:bg-black/[0.04]"
                           style={{
-                            backgroundColor: isCur ? singer.theme.accentSoft : undefined,
+                            backgroundColor: isCur ? 'var(--sb-accent-soft)' : undefined,
                             color: isCur ? brandAccent : 'var(--text-primary)',
                             fontWeight: isCur ? 600 : 400,
                           }}
@@ -1336,7 +1329,7 @@ function Songbook({
                             />
                             <span className="truncate">{group.name}</span>
                           </span>
-                          <span className="font-mono-num text-[11px] opacity-65">{group.count}</span>
+                          <span className="font-mono-num text-[11px] text-[var(--sb-muted)]">{group.count}</span>
                         </button>
                       );
                     })}
@@ -1347,7 +1340,7 @@ function Songbook({
           </div>
 
           <div className="flex w-full flex-wrap items-center gap-x-2 gap-y-1.5 lg:w-auto lg:flex-nowrap lg:gap-3.5">
-            <label className="sea-search relative flex min-h-[36px] min-w-[130px] flex-1 items-center rounded-full bg-black/[0.04] px-3 py-1 transition-colors duration-150 focus-within:bg-white focus-within:ring-1 focus-within:ring-[var(--accent)]/40 sm:w-52 sm:flex-initial">
+            <label className="sea-search relative flex min-h-[36px] min-w-[130px] flex-1 items-center rounded-full px-3 py-1 sm:w-52 sm:flex-initial">
               <Search className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" />
               <input
                 type="text"
@@ -1361,7 +1354,7 @@ function Songbook({
                 <span
                   aria-live="polite"
                   className="font-mono-num pointer-events-none absolute right-7 rounded-full px-1.5 py-[1px] text-[10.5px] font-semibold"
-                  style={{ backgroundColor: singer.theme.accentSoft, color: brandAccent }}
+                  style={{ backgroundColor: 'var(--sb-accent-soft)', color: brandAccent }}
                 >
                   {filteredSongs.length}
                 </span>
@@ -1384,7 +1377,7 @@ function Songbook({
                 aria-haspopup="dialog"
                 aria-label="歌单碰一碰"
                 onClick={() => setMatchOpen(true)}
-                className="sea-tool-btn inline-flex min-h-[34px] min-w-[34px] shrink-0 cursor-pointer items-center justify-center gap-1.5 px-2 text-[12.5px] whitespace-nowrap text-[var(--text-primary)] transition-colors duration-150 hover:text-[var(--accent)] active:scale-[0.97] sm:text-[13px]"
+                className="sea-tool-btn inline-flex min-h-[34px] min-w-[34px] shrink-0 cursor-pointer items-center justify-center gap-1.5 px-2 text-[12.5px] whitespace-nowrap text-[var(--text-primary)] active:scale-[0.97] sm:text-[13px]"
                 title="粘贴你的歌单，看看和主播有多少共同曲目"
               >
                 <Disc3 className="h-3.5 w-3.5 shrink-0" />
@@ -1397,7 +1390,7 @@ function Songbook({
                 aria-label="随机一首"
                 disabled={filteredSongs.length === 0}
                 onClick={handleRandomPick}
-                className="sea-tool-btn inline-flex min-h-[34px] min-w-[34px] shrink-0 cursor-pointer items-center justify-center gap-1.5 px-2 text-[12.5px] whitespace-nowrap text-[var(--text-primary)] transition-colors duration-150 hover:text-[var(--accent)] active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 sm:text-[13px]"
+                className="sea-tool-btn inline-flex min-h-[34px] min-w-[34px] shrink-0 cursor-pointer items-center justify-center gap-1.5 px-2 text-[12.5px] whitespace-nowrap text-[var(--text-primary)] active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 sm:text-[13px]"
               >
                 <Shuffle className="h-3.5 w-3.5 shrink-0" />
                 <span className="hidden sm:inline">随机一首</span>
@@ -1410,8 +1403,7 @@ function Songbook({
                   setPosterInitialKind('tonight');
                   setPosterOpen(true);
                 }}
-                className="sea-tool-btn inline-flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1 px-2 text-[12px] font-medium whitespace-nowrap transition-opacity duration-150 hover:opacity-80 active:scale-[0.97] sm:gap-1.5 sm:text-[13px]"
-                style={{ color: brandAccent }}
+                className="sea-tool-btn inline-flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1 px-2 text-[12px] font-medium whitespace-nowrap text-[var(--sb-accent-ink)] active:scale-[0.97] sm:gap-1.5 sm:text-[13px]"
               >
                 <ImageDown className="h-3.5 w-3.5 shrink-0" />
                 <span>提取长图</span>
@@ -1421,8 +1413,7 @@ function Songbook({
                 aria-haspopup="dialog"
                 aria-label="专属二维码"
                 onClick={() => setQrOpen(true)}
-                className="sea-tool-btn inline-flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1 px-2 text-[12px] font-medium whitespace-nowrap transition-opacity duration-150 hover:opacity-80 active:scale-[0.97] sm:gap-1.5 sm:text-[13px]"
-                style={{ color: brandAccent }}
+                className="sea-tool-btn inline-flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1 px-2 text-[12px] font-medium whitespace-nowrap text-[var(--sb-accent-ink)] active:scale-[0.97] sm:gap-1.5 sm:text-[13px]"
               >
                 <QrCode className="h-3.5 w-3.5 shrink-0" />
                 <span>专属二维码</span>
@@ -1436,8 +1427,7 @@ function Songbook({
                     setWishPrefill('');
                     setWishOpen(true);
                   }}
-                  className="sea-tool-btn inline-flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1.5 px-2 text-[12.5px] font-medium whitespace-nowrap transition-opacity duration-150 hover:opacity-80 active:scale-[0.97] sm:text-[13px]"
-                  style={{ color: brandAccent }}
+                  className="sea-tool-btn inline-flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1.5 px-2 text-[12.5px] font-medium whitespace-nowrap text-[var(--sb-accent-ink)] active:scale-[0.97] sm:text-[13px]"
                 >
                   <Feather className="h-3.5 w-3.5 shrink-0" />
                   <span>许愿笺</span>
@@ -1469,19 +1459,12 @@ function Songbook({
           <div
             ref={progressBarRef}
             className="sea-needle absolute inset-0 origin-left will-change-transform"
-            style={{
-              transform: 'scaleX(0)',
-              background: `linear-gradient(90deg, ${singer.theme.accent}70 0%, ${singer.theme.accent} 100%)`,
-            }}
+            style={{ transform: 'scaleX(0)' }}
           />
           <span
             ref={progressPearlRef}
-            className="sea-pearl absolute top-1/2 h-[6px] w-[6px] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-0 transition-opacity duration-200 will-change-transform"
-            style={{
-              left: '0%',
-              backgroundColor: '#FFFFFF',
-              boxShadow: `0 0 0 1.5px ${singer.theme.accent}, 0 0 8px ${singer.theme.accent}`,
-            }}
+            className="sea-pearl absolute top-1/2 -translate-x-1/2 rounded-full opacity-0 transition-opacity duration-200 will-change-transform"
+            style={{ left: '0%' }}
           />
         </div>
       </div>
@@ -1510,10 +1493,10 @@ function Songbook({
             }}
           >
             <div className="flex items-center gap-2 text-[var(--text-primary)]">
-              <Sparkles className="h-3.5 w-3.5 shrink-0" style={{ color: singer.theme.accent }} />
+              <Sparkles className="h-3.5 w-3.5 shrink-0" style={{ color: brandAccent }} />
               <span>
                 上次翻开这本歌册之后，又添了{' '}
-                <strong className="font-mono-num font-semibold" style={{ color: singer.theme.accent }}>
+                <strong className="font-mono-num font-semibold" style={{ color: brandAccent }}>
                   {recentAddedIds.size}
                 </strong>{' '}
                 首新曲
@@ -1524,7 +1507,7 @@ function Songbook({
                 type="button"
                 onClick={() => setActiveFilter(activeFilter === 'recent' ? null : 'recent')}
                 className="cursor-pointer rounded-full bg-white/90 px-2.5 py-0.5 text-[11.5px] font-medium transition-colors duration-150 hover:bg-white active:scale-[0.97]"
-                style={{ color: singer.theme.accent }}
+                style={{ color: brandAccent }}
               >
                 {activeFilter === 'recent' ? '查看全部' : '看看新曲'}
               </button>
@@ -1540,8 +1523,10 @@ function Songbook({
         )}
 
         <div className="mt-3.5 flex flex-wrap items-center gap-1.5 py-0.5 sm:gap-2">
-          {isTangyu && tangyuStylePills.length > 1 && (
-            <>
+          {stylePills.length > 1 && (
+            <div
+              className={isTangyu ? 'contents' : 'flex min-w-0 max-w-full items-center gap-1.5 overflow-x-auto p-1 [scrollbar-width:thin] sm:gap-2'}
+            >
               <button
                 type="button"
                 aria-pressed={viewMode === 'length' && activeStyle === null}
@@ -1554,9 +1539,9 @@ function Songbook({
                 className="sea-style-pill inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-medium active:scale-[0.97]"
               >
                 <span>全部</span>
-                <span className="font-mono-num text-[11px] opacity-75">{baseFilteredSongs.length}</span>
+                <span className="font-mono-num text-[11px]">{baseFilteredSongs.length}</span>
               </button>
-              {tangyuStylePills.map((pill) => {
+              {stylePills.map((pill) => {
                 const selected =
                   viewMode === 'length' ? activeStyle === pill.name : activeChapter === pill.name;
                 return (
@@ -1564,6 +1549,7 @@ function Songbook({
                     key={pill.name}
                     type="button"
                     aria-pressed={selected}
+                    disabled={viewMode === 'style' && !pill.count}
                     onClick={() => {
                       if (viewMode === 'style') {
                         scrollToChapter(pill.name);
@@ -1579,29 +1565,29 @@ function Songbook({
                       style={{ backgroundColor: pill.color }}
                     />
                     <span>{pill.name}</span>
-                    <span className="font-mono-num text-[11px] opacity-70">{pill.count}</span>
+                    <span className="font-mono-num text-[11px]">{pill.count}</span>
                   </button>
                 );
               })}
-            </>
+            </div>
           )}
 
           {featuredCount > 0 && (
             <button
               type="button"
               onClick={() => setActiveFilter(activeFilter === 'featured' ? null : 'featured')}
+              aria-pressed={activeFilter === 'featured'}
               className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-opacity duration-150 active:scale-[0.97] sm:px-3 sm:text-[12px]"
               style={{
-                backgroundColor: activeFilter === 'featured' ? '#B4690E' : '#FFF6E5',
-                color: activeFilter === 'featured' ? '#FFFFFF' : '#B4690E',
+                backgroundColor: activeFilter === 'featured' ? '#8C510A' : '#FFF6E5',
+                color: activeFilter === 'featured' ? '#FFFFFF' : '#8C510A',
                 boxShadow:
                   activeFilter === 'featured' ? 'none' : 'inset 0 0 0 1px rgba(233,185,73,0.4)',
-                opacity: activeFilter && activeFilter !== 'featured' ? 0.45 : 1,
               }}
             >
               <Star className="h-3 w-3 fill-current" />
               <span>代表作</span>
-              <span className="font-mono-num text-[10.5px] opacity-80">{featuredCount}</span>
+              <span className="font-mono-num text-[10.5px]">{featuredCount}</span>
             </button>
           )}
 
@@ -1609,18 +1595,12 @@ function Songbook({
             <button
               type="button"
               onClick={() => setActiveFilter(activeFilter === 'recent' ? null : 'recent')}
-              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-opacity duration-150 active:scale-[0.97] sm:px-3 sm:text-[12px]"
-              style={{
-                backgroundColor: activeFilter === 'recent' ? singer.theme.accent : 'rgba(255,255,255,0.88)',
-                color: activeFilter === 'recent' ? '#FFFFFF' : singer.theme.accent,
-                boxShadow:
-                  activeFilter === 'recent' ? 'none' : `inset 0 0 0 1px ${singer.theme.accent}40`,
-                opacity: activeFilter && activeFilter !== 'recent' ? 0.45 : 1,
-              }}
+              aria-pressed={activeFilter === 'recent'}
+              className="sea-style-pill inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-opacity duration-150 active:scale-[0.97] sm:px-3 sm:text-[12px]"
             >
               <Sparkles className="h-3 w-3" />
               <span>本次上新</span>
-              <span className="font-mono-num text-[10.5px] opacity-80">{recentAddedIds.size}</span>
+              <span className="font-mono-num text-[10.5px]">{recentAddedIds.size}</span>
             </button>
           )}
 
@@ -1628,16 +1608,16 @@ function Songbook({
             <button
               type="button"
               onClick={() => setActiveFilter(activeFilter === 'new' ? null : 'new')}
+              aria-pressed={activeFilter === 'new'}
               className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-opacity duration-150 active:scale-[0.97] sm:px-3 sm:text-[12px]"
               style={{
-                backgroundColor: activeFilter === 'new' ? '#1D8A5E' : '#ECFBF3',
-                color: activeFilter === 'new' ? '#FFFFFF' : '#1D8A5E',
-                opacity: activeFilter && activeFilter !== 'new' ? 0.45 : 1,
+                backgroundColor: activeFilter === 'new' ? '#146942' : '#ECFBF3',
+                color: activeFilter === 'new' ? '#FFFFFF' : '#146942',
               }}
             >
               <Sparkles className="h-3 w-3" />
               <span>近期新学</span>
-              <span className="font-mono-num text-[10.5px] opacity-80">{newSongCount}</span>
+              <span className="font-mono-num text-[10.5px]">{newSongCount}</span>
             </button>
           )}
 
@@ -1645,12 +1625,8 @@ function Songbook({
             <button
               type="button"
               onClick={() => setActiveFilter(activeFilter === 'free' ? null : 'free')}
-              className="inline-flex shrink-0 cursor-pointer items-center rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-opacity duration-150 active:scale-[0.97] sm:px-3 sm:text-[12px]"
-              style={{
-                backgroundColor: activeFilter === 'free' ? singer.theme.accent : 'rgba(35,40,52,0.045)',
-                color: activeFilter === 'free' ? '#FFFFFF' : 'var(--text-primary)',
-                opacity: activeFilter && activeFilter !== 'free' ? 0.45 : 1,
-              }}
+              aria-pressed={activeFilter === 'free'}
+              className="sea-style-pill inline-flex shrink-0 cursor-pointer items-center rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-opacity duration-150 active:scale-[0.97] sm:px-3 sm:text-[12px]"
             >
               免费可点
             </button>
@@ -1665,9 +1641,10 @@ function Songbook({
                   key={type}
                   type="button"
                   onClick={() => setActiveFilter(selected ? null : type)}
+                  aria-pressed={selected}
                   className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-opacity duration-150 active:scale-[0.97] sm:px-3 sm:text-[12px]"
                   style={{
-                    color: meta.color,
+                    color: `color-mix(in srgb, ${meta.color} 62%, var(--sb-ink))`,
                     backgroundColor: selected ? meta.bgTint : 'rgba(255,255,255,0.88)',
                     boxShadow: selected
                       ? `inset 0 0 0 1.5px ${meta.color}`
@@ -1696,11 +1673,11 @@ function Songbook({
                 style={{
                   backgroundColor:
                     activeFilter && activeSingerBadges.includes(activeFilter as BiliBadgeType)
-                      ? singer.theme.accentSoft
+                      ? 'var(--sb-accent-soft)'
                       : 'rgba(255,255,255,0.84)',
                   color:
                     activeFilter && activeSingerBadges.includes(activeFilter as BiliBadgeType)
-                      ? singer.theme.accent
+                      ? brandAccent
                       : 'var(--text-secondary)',
                   boxShadow: '0 1px 4px rgba(35,40,52,0.04)',
                 }}
@@ -1725,9 +1702,10 @@ function Songbook({
                       key={type}
                       type="button"
                       onClick={() => setActiveFilter(selected ? null : type)}
+                      aria-pressed={selected}
                       className="inline-flex shrink-0 cursor-pointer items-center rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-colors duration-150 active:scale-[0.97] sm:px-3 sm:text-[12px]"
                       style={{
-                        color: meta.color,
+                        color: `color-mix(in srgb, ${meta.color} 62%, var(--sb-ink))`,
                         backgroundColor: selected ? meta.bgTint : 'rgba(255,255,255,0.88)',
                         boxShadow: selected
                           ? `inset 0 0 0 1.5px ${meta.color}`
@@ -1758,16 +1736,7 @@ function Songbook({
               type="button"
               aria-pressed={picking}
               onClick={() => setPicking((v) => !v)}
-              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium whitespace-nowrap transition-colors duration-150 active:scale-[0.97] sm:px-3"
-              style={{
-                backgroundColor: picking ? brandAccent : isTangyu ? 'rgba(255,255,255,0.72)' : 'transparent',
-                color: picking ? '#FFFFFF' : 'var(--text-secondary)',
-                boxShadow: picking
-                  ? undefined
-                  : isTangyu
-                    ? 'inset 0 0 0 1px var(--ty-line)'
-                    : undefined,
-              }}
+              className="sea-style-pill sea-pick inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium whitespace-nowrap transition-colors duration-150 active:scale-[0.97] sm:px-3"
             >
               <ListChecks className="h-3.5 w-3.5" />
               <span>{picking ? '完成挑歌' : '挑歌做磁带'}</span>
@@ -1802,11 +1771,7 @@ function Songbook({
           <div
             role="status"
             aria-live="polite"
-            className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-2xl px-3.5 py-2 text-[12px] text-[var(--text-secondary)]"
-            style={{
-              background: isTangyu ? 'var(--ty-glass-soft)' : 'rgba(255,255,255,0.72)',
-              border: `1px solid ${isTangyu ? 'var(--ty-line)' : 'var(--hairline)'}`,
-            }}
+            className="sea-picking mt-2 flex flex-wrap items-center justify-between gap-2 rounded-2xl px-3.5 py-2 text-[12px] text-[var(--text-secondary)]"
           >
             <span>
               正在挑歌（<strong className="font-mono-num" style={{ color: brandAccent }}>{mix.count}/12</strong>）· 点歌名复制点歌指令，点行尾 <strong className="font-mono-num">+</strong> 号收进待点夹
@@ -1823,7 +1788,7 @@ function Songbook({
         )}
 
         {activeSingerBadges.length > 0 && hideGiftIcons && universalGiftSignature && (
-          <p className="mt-1.5 text-[11.5px] text-[var(--text-secondary)] opacity-85">
+          <p className="mt-1.5 text-[11.5px] text-[var(--text-secondary)]">
             已隐藏通用礼物图标，未标金额的曲目按普通点歌规则，具体权益见上方公告。
           </p>
         )}
@@ -1832,8 +1797,9 @@ function Songbook({
       {/* ================= FLAT ZERO-REMOUNT SONG INDEX ================= */}
       <main className="mx-auto max-w-[1160px] px-4 pt-5 pb-20 sm:px-8 sm:pt-6">
         {filteredSongs.length === 0 ? (
-          <div className="py-20 text-center text-[14px] text-[var(--text-secondary)]">
-            <p>
+          <div className="sea-empty relative z-10 mx-auto my-8 flex max-w-lg flex-col items-center gap-3 px-5 py-10 text-center text-[14px] text-[var(--sb-sub)]">
+            <SignatureMarkIcon kind={signatureMark} className="size-7 text-[var(--sb-accent-ink)]" />
+            <p role="status">
               {singer.songs.length === 0
                 ? '歌单正在筹备中，敬请期待'
                 : '没有找到匹配的曲目，换个关键词或重置筛选试试'}
@@ -1846,7 +1812,7 @@ function Songbook({
                   setActiveStyle(null);
                   setSearchQuery('');
                 }}
-                className="mt-3 inline-flex cursor-pointer items-center gap-1 rounded-full bg-white/90 px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--text-primary)] ring-1 ring-black/8 hover:bg-white"
+                className="sea-style-pill inline-flex cursor-pointer items-center gap-1 rounded-full px-3.5 py-1.5 text-[12.5px] font-medium active:scale-[0.97]"
               >
                 <X className="h-3.5 w-3.5" />
                 <span>重置筛选</span>
@@ -1859,8 +1825,8 @@ function Songbook({
                   setWishPrefill(searchQuery.trim());
                   setWishOpen(true);
                 }}
-                className="mt-4 inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white/95 px-4 py-2 text-[13px] font-medium shadow-xs ring-1 ring-black/8 transition-transform duration-150 active:scale-[0.97]"
-                style={{ color: singer.theme.accent }}
+                className="sea-style-pill inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-medium wrap-anywhere active:scale-[0.97]"
+                style={{ color: brandAccent }}
               >
                 <Feather className="h-3.5 w-3.5" />
                 <span>
@@ -1883,14 +1849,10 @@ function Songbook({
               ref={gliderRef}
               aria-hidden="true"
               className="glass-key-glider pointer-events-none absolute top-0 left-0 z-0 hidden rounded-xl opacity-0 will-change-transform sm:block"
-              style={{
-                background: `linear-gradient(135deg, rgba(255,255,255,0.82) 0%, ${singer.theme.accentSoft} 100%)`,
-                boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.92), 0 4px 14px rgba(35,40,52,0.04)',
-              }}
             >
               <span
                 className="absolute top-1/2 left-[11px] flex h-3 -translate-y-1/2 items-end gap-[2px] transition-opacity duration-150 [[data-hide-wave='true']>&]:opacity-0"
-                style={{ color: singer.theme.accent }}
+                style={{ color: 'var(--sb-accent)' }}
               >
                 <span className="glass-key-wave-bar h-[8px] w-[2px] rounded-full bg-current" />
                 <span className="glass-key-wave-bar h-[12px] w-[2px] rounded-full bg-current" />
@@ -1900,63 +1862,35 @@ function Songbook({
 
             {flatGridItems.map((item) =>
               item.kind === 'heading' ? (
-                isTangyu ? (
-                  <div
-                    key={`group:${item.name}`}
-                    data-chapter-heading={item.name}
-                    className={`sea-chapter col-span-full ${item.first ? 'mb-2.5' : 'mt-9 mb-2.5'}`}
-                    style={{ '--chapter-color': item.color } as React.CSSProperties}
-                  >
-                    <span className="sea-chapter-dot" aria-hidden="true" />
-                    <h2 className="font-display-serif text-[20px] font-semibold tracking-[0.04em] text-[var(--text-primary)]">
-                      {item.name}
-                    </h2>
-                    <span className="sea-chapter-line" aria-hidden="true">
-                      <svg
-                        viewBox="0 0 64 8"
-                        width="56"
-                        height="8"
-                        className="shrink-0 opacity-65"
-                        style={{ color: item.color }}
-                      >
-                        <path
-                          d="M0 4 C12 4 13 2.5 24 3.5 S40 5.5 52 4 S60 4 64 4"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.2"
-                          strokeLinecap="round"
-                        />
-                      </svg>
-                    </span>
-                    <span className="sea-chapter-count font-mono-num">{item.count} 首</span>
-                  </div>
-                ) : (
-                  <div
-                    key={`group:${item.name}`}
-                    data-chapter-heading={item.name}
-                    className={`col-span-full mb-2.5 flex items-baseline justify-between border-b pb-2 ${
-                      item.first ? '' : 'mt-9'
-                    }`}
-                    style={{ borderColor: `${item.color}38` }}
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span
-                        aria-hidden="true"
-                        className="h-2.5 w-2.5 shrink-0 rounded-full"
-                        style={{
-                          backgroundColor: item.color,
-                          boxShadow: `0 0 0 4px ${item.color}22`,
-                        }}
+                <div
+                  key={`group:${item.name}`}
+                  data-chapter-heading={item.name}
+                  className={`sea-chapter col-span-full ${item.first ? 'mb-2.5' : 'mt-9 mb-2.5'}`}
+                  style={{ '--chapter-color': item.color } as React.CSSProperties}
+                >
+                  <span className="sea-chapter-dot" aria-hidden="true" />
+                  <h2 className="font-display-serif wrap-anywhere text-[20px] font-semibold tracking-[0.04em] text-[var(--text-primary)]">
+                    {item.name}
+                  </h2>
+                  <span className="sea-chapter-line" aria-hidden="true">
+                    <svg
+                      viewBox="0 0 64 8"
+                      width="56"
+                      height="8"
+                      className="min-w-0 opacity-65"
+                      style={{ color: item.color }}
+                    >
+                      <path
+                        d="M0 4 C12 4 13 2.5 24 3.5 S40 5.5 52 4 S60 4 64 4"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.2"
+                        strokeLinecap="round"
                       />
-                      <h2 className="font-display-serif text-[19px] font-medium tracking-[0.04em] text-[var(--text-primary)]">
-                        {item.name}
-                      </h2>
-                    </div>
-                    <span className="font-mono-num text-[11px] tracking-[0.14em] text-[var(--text-secondary)]">
-                      {item.count} TRACKS
-                    </span>
-                  </div>
-                )
+                    </svg>
+                  </span>
+                  <span className="sea-chapter-count font-mono-num">{item.count} 首</span>
+                </div>
               ) : (
                 <SongRow
                   key={item.song.id}
@@ -1966,7 +1900,7 @@ function Songbook({
                   artistTint={singer.theme.artistTint}
                   isHighlighted={highlightedIntentIds.has(item.song.id)}
                   isLastCopied={lastCopiedId === item.song.id}
-                  markKind={getSignatureMark(singer.id)}
+                  markKind={signatureMark}
                   highlightQuery={deferredQuery.trim()}
                   hideGiftIcons={hideGiftIcons}
                   universalGiftSignature={universalGiftSignature}
@@ -1982,54 +1916,38 @@ function Songbook({
       </main>
 
       {/* ================= EDITORIAL / ALBUM COLOPHON FOOTER ================= */}
-      {isTangyu ? (
-        <footer
-          className={`sea-footer px-5 pt-12 text-center ${
-            dockActive
-              ? 'pb-[calc(6rem+env(safe-area-inset-bottom,0px))]'
-              : 'pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))]'
-          }`}
-        >
-          <div className="mx-auto max-w-[540px]">
-            <div className="mb-5 flex items-center justify-center gap-3.5 text-[#99385F]/75">
-              <span className="sea-footer-rule" aria-hidden="true" />
-              <span className="inline-flex items-center gap-1.5" aria-hidden="true">
+      <footer
+        className={`sea-footer px-5 pt-12 text-center ${
+          dockActive
+            ? 'pb-[calc(6rem+env(safe-area-inset-bottom,0px))]'
+            : 'pb-[calc(3.5rem+env(safe-area-inset-bottom,0px))]'
+        }`}
+      >
+        <div className="mx-auto max-w-[540px]">
+          <div className="mb-5 flex items-center justify-center gap-3.5 text-[var(--sb-accent-ink)]/75">
+            <span className="sea-footer-rule" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1.5" aria-hidden="true">
+              {isTangyu && (
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6">
                   <path d="M18.4 14.2A7 7 0 0 1 9.8 5.6a7.2 7.2 0 1 0 8.6 8.6Z" />
                 </svg>
-                <svg viewBox="0 0 24 24" width="10" height="10" fill="currentColor">
-                  <ellipse cx="12" cy="15.2" rx="5.2" ry="4.3" />
-                  <circle cx="6.2" cy="10.2" r="2.1" />
-                  <circle cx="10" cy="7.3" r="2.2" />
-                  <circle cx="14.2" cy="7.3" r="2.2" />
-                  <circle cx="17.8" cy="10.2" r="2.1" />
-                </svg>
-              </span>
-              <span className="sea-footer-rule" aria-hidden="true" />
-            </div>
-
-            <p className="font-display-serif text-[15.5px] leading-[1.85] text-[var(--text-primary)]">
-              {singer.bio}
-            </p>
-            <p className="mt-2.5 text-[12.5px] text-[var(--text-secondary)]">
-              {singer.name} · {singer.subtitle}
-            </p>
-            <p className="font-editorial mt-3 text-[10.5px] tracking-[0.16em] text-[var(--text-secondary)]/80 uppercase">
-              DAYLIGHT RECORD · {singer.englishTag}
-            </p>
+              )}
+              <SignatureMarkIcon kind={signatureMark} className={isTangyu ? 'size-2.5' : 'size-5'} />
+            </span>
+            <span className="sea-footer-rule" aria-hidden="true" />
           </div>
-        </footer>
-      ) : (
-        <footer
-          className={`border-t border-[var(--hairline)] pt-7 text-center text-[11px] tracking-[0.18em] text-[var(--text-secondary)] uppercase ${
-            dockActive
-              ? 'pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))]'
-              : 'pb-7'
-          }`}
-        >
-          DAYLIGHT RECORD · {singer.name} · {singer.theme.seasonLabel}
-        </footer>
-      )}
+
+          <p className="font-display-serif text-[15.5px] leading-[1.85] text-[var(--text-primary)]">
+            {singer.bio}
+          </p>
+          <p className="mt-2.5 text-[12.5px] text-[var(--text-secondary)]">
+            {singer.name} · {singer.subtitle}
+          </p>
+          <p className="font-editorial mt-3 text-[10.5px] tracking-[0.16em] text-[var(--sb-muted)] uppercase">
+            {singer.englishTag.includes('DAYLIGHT RECORD') ? singer.englishTag : `DAYLIGHT RECORD · ${singer.englishTag}`}
+          </p>
+        </div>
+      </footer>
 
       {/* ================= FLOATING MIX DOCK & MODALS ================= */}
       <MixDock
@@ -2114,7 +2032,7 @@ function Songbook({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 6, scale: 0.98 }}
             transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
-            className="fixed left-1/2 z-50 flex max-w-[92vw] -translate-x-1/2 items-center gap-2.5 rounded-full bg-white/95 px-4 py-2 text-[13px] text-[var(--text-primary)] shadow-[0_14px_34px_rgba(35,40,52,0.14)] ring-1 ring-black/8 backdrop-blur-md"
+            className="fixed left-1/2 z-50 flex max-w-[92vw] -translate-x-1/2 items-center gap-2.5 rounded-full border border-[var(--sb-line)] bg-[var(--sb-paper-light)] px-4 py-2 text-[13px] text-[var(--text-primary)] shadow-[var(--sb-shadow-md)]"
             style={{
               bottom: dockActive
                 ? 'calc(80px + env(safe-area-inset-bottom, 0px))'

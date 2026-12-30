@@ -498,7 +498,7 @@ export function RandomPickModal({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18 }}
             onClick={onClose}
-            className="absolute inset-0 bg-[#191F2B]/38"
+            className="sb-overlay absolute inset-0"
           />
 
           <motion.div
@@ -506,23 +506,22 @@ export function RandomPickModal({
             role="dialog"
             aria-modal="true"
             aria-label="随机点歌"
-            initial={{ opacity: 0, scale: 0.975 }}
+            initial={reducedMotion ? false : { opacity: 0, scale: 0.975 }}
             animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.975 }}
+            exit={reducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.975 }}
             transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
-            className={`sea-dialog relative z-10 flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-3xl bg-[#FBF9F6] shadow-2xl ring-1 ring-black/10 ${
+            className={`sea-dialog sb-panel relative z-10 flex max-h-[92dvh] w-full flex-col overflow-hidden ${
               round.mode === 'mobile' ? 'max-w-[420px]' : 'max-w-[1120px]'
             }`}
-            style={{ backgroundColor: singer.theme.bgPage }}
           >
             {/* Header */}
-            <div className="flex items-center justify-between gap-3 border-b border-[var(--hairline)] bg-white/85 px-5 py-3.5">
+            <div className="sea-dialog-inner sb-panel-head">
               <div>
-                <h2 className="font-display-serif flex items-center gap-2 text-[17px] font-semibold text-[var(--text-primary)]">
-                  <Shuffle className="h-4 w-4" style={{ color: `var(--ty-rose, ${singer.theme.accent})` }} />
+                <h2 className="font-display-serif flex items-center gap-2 text-[19px] font-semibold text-[var(--sb-ink,var(--text-primary))]">
+                  <Shuffle className="sb-emphasis h-4 w-4" />
                   <span>随机点歌</span>
                 </h2>
-                <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
+                <p className="mt-0.5 text-[12px] text-[var(--sb-sub,var(--text-secondary))]">
                   从当前筛选的 <span className="font-mono-num">{pool.length}</span> 首歌曲中抽取
                   {round.mode === 'desktop' && pool.length > round.gridItems.length
                     ? ` · 本轮上盘 ${round.gridItems.length} 首`
@@ -533,7 +532,7 @@ export function RandomPickModal({
                 type="button"
                 onClick={onClose}
                 aria-label="关闭随机点歌"
-                className="cursor-pointer rounded-full p-1.5 text-[var(--text-secondary)] transition-colors hover:bg-black/5"
+                className="sb-round"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -542,18 +541,15 @@ export function RandomPickModal({
             {/* Stage */}
             <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
               {round.mode === 'mobile' ? (
-                <div className="relative mx-auto w-full overflow-hidden rounded-2xl border border-black/[0.06] bg-white/70" style={{ height: reelViewportH }}>
+                <div className="sb-card relative mx-auto w-full overflow-hidden" style={{ height: reelViewportH }}>
                   {/* Central fixed lens highlight */}
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-3 top-1/2 z-10 flex h-[56px] -translate-y-1/2 items-center justify-between rounded-xl px-2.5 transition-colors duration-200"
-                    style={{
-                      backgroundColor: phase === 'revealed' ? `${singer.theme.accent}1A` : singer.theme.accentSoft,
-                      boxShadow: `inset 0 0 0 ${phase === 'revealed' ? '1.5px' : '1px'} ${singer.theme.accent}${phase === 'revealed' ? 'AA' : '44'}`,
-                    }}
+                    className="sb-reel-lens pointer-events-none absolute inset-x-3 top-1/2 z-10 flex h-[56px] -translate-y-1/2 items-center justify-between rounded-xl px-2.5"
+                    data-revealed={phase === 'revealed'}
                   >
-                    <ChevronRight className="h-4 w-4" style={{ color: `var(--ty-rose, ${singer.theme.accent})` }} />
-                    <ChevronLeft className="h-4 w-4" style={{ color: `var(--ty-rose, ${singer.theme.accent})` }} />
+                    <ChevronRight className="sb-emphasis h-4 w-4" />
+                    <ChevronLeft className="sb-emphasis h-4 w-4" />
                   </div>
 
                   {/* Single GPU-translated reel track */}
@@ -576,8 +572,8 @@ export function RandomPickModal({
                           style={{
                             color:
                               phase === 'revealed' && idx === REEL_WINNER_INDEX
-                                ? singer.theme.accent
-                                : 'var(--text-primary)',
+                                ? 'var(--control-ink)'
+                                : 'var(--sb-ink, var(--text-primary))',
                             fontWeight: phase === 'revealed' && idx === REEL_WINNER_INDEX ? 600 : 500,
                           }}
                         >
@@ -592,14 +588,14 @@ export function RandomPickModal({
                     aria-hidden="true"
                     className="pointer-events-none absolute inset-x-0 top-0 z-20 h-16"
                     style={{
-                      background: `linear-gradient(to bottom, ${singer.theme.bgPage} 12%, transparent 100%)`,
+                      background: `linear-gradient(to bottom, var(--sb-paper-light, ${singer.theme.bgPage}) 12%, transparent 100%)`,
                     }}
                   />
                   <div
                     aria-hidden="true"
                     className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-16"
                     style={{
-                      background: `linear-gradient(to top, ${singer.theme.bgPage} 12%, transparent 100%)`,
+                      background: `linear-gradient(to top, var(--sb-paper-light, ${singer.theme.bgPage}) 12%, transparent 100%)`,
                     }}
                   />
                 </div>
@@ -629,16 +625,16 @@ export function RandomPickModal({
             </div>
 
             {/* Pre-reserved Result & Action Footer (prevents height jump on reveal) */}
-            <div className="min-h-[156px] border-t border-[var(--hairline)] bg-white/90 px-5 py-4">
+            <div className="sb-result min-h-[156px] overflow-y-auto overscroll-contain px-5 py-4">
               {phase === 'spinning' ? (
                 <div className="flex h-full min-h-[120px] flex-col items-center justify-center gap-3 text-center">
-                  <p className="text-[13px] text-[var(--text-secondary)]">
+                  <p className="text-[13px] text-[var(--sb-sub,var(--text-secondary))]">
                     正在从歌单中挑选这一首…
                   </p>
                   <button
                     type="button"
                     onClick={() => finishRound(round)}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-black/[0.05] px-4 py-1.5 text-[12.5px] font-medium text-[var(--text-primary)] transition-colors hover:bg-black/[0.09] active:scale-[0.97]"
+                    className="sb-secondary min-h-10 px-4 py-2 text-[13px]"
                   >
                     <FastForward className="h-3.5 w-3.5" />
                     <span>直接揭晓</span>
@@ -651,22 +647,21 @@ export function RandomPickModal({
                   className="flex flex-col items-center justify-center text-center"
                 >
                   <span
-                    className="text-[10.5px] font-medium tracking-[0.2em] uppercase"
-                    style={{ color: singer.theme.accent }}
+                    className="sb-tag px-2.5 py-1 text-[11px] font-medium tracking-[0.14em]"
                   >
                     本次抽中
                   </span>
-                  <h3 className="font-display-serif mt-1 max-w-full wrap-anywhere text-[21px] font-semibold text-[var(--text-primary)]">
+                  <h3 className="font-display-serif mt-1 max-w-full wrap-anywhere text-[21px] font-semibold text-[var(--sb-ink,var(--text-primary))]">
                     {round.winner.title}
                   </h3>
-                  <div className="mt-1 flex flex-wrap items-center justify-center gap-2 text-[12.5px] text-[var(--text-secondary)]">
+                  <div className="mt-1 flex flex-wrap items-center justify-center gap-2 text-[12.5px] text-[var(--sb-sub,var(--text-secondary))]">
                     {round.winner.artist && <span>{round.winner.artist}</span>}
                     {getSongPrices(round.winner).length > 0 ? (
                       <span className="inline-flex items-center gap-1">
                         <SongBadges song={round.winner} />
                       </span>
                     ) : (
-                      <span className="rounded-full bg-black/[0.045] px-2 py-0.5 text-[11px]">
+                      <span className="sb-tag px-2 py-0.5 text-[11px]">
                         免费可点
                       </span>
                     )}
@@ -680,9 +675,9 @@ export function RandomPickModal({
                         value={command}
                         onFocus={(e) => e.target.select()}
                         aria-label="请手动复制点歌指令"
-                        className="w-full rounded-full border border-black/15 bg-white px-3.5 py-1.5 text-center text-[13px] text-[var(--text-primary)]"
+                        className="sb-field w-full px-3.5 py-2 text-center text-[16px] sm:text-[13.5px]"
                       />
-                      <span className="text-[11px] text-[var(--text-secondary)]">
+                      <span className="text-[11px] text-[var(--sb-sub,var(--text-secondary))]">
                         请长按或手动复制上方点歌指令
                       </span>
                     </div>
@@ -691,8 +686,7 @@ export function RandomPickModal({
                       <button
                         type="button"
                         onClick={handleCopyWinner}
-                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-5 py-2 text-[13px] font-medium text-white shadow-sm transition-opacity hover:opacity-90 active:scale-[0.97]"
-                        style={{ backgroundColor: singer.theme.accent }}
+                        className="sb-primary min-h-10 max-w-full px-5 py-2 wrap-anywhere text-[13px]"
                       >
                         {copyState === 'done' ? (
                           <>
@@ -712,7 +706,7 @@ export function RandomPickModal({
                           type="button"
                           disabled={spinningLockRef.current}
                           onClick={startRound}
-                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-black/[0.055] px-4 py-2 text-[13px] font-medium text-[var(--text-primary)] transition-colors hover:bg-black/[0.09] active:scale-[0.97] disabled:opacity-45"
+                          className="sb-secondary min-h-10 px-4 py-2 text-[13px]"
                         >
                           <RotateCw className="h-3.5 w-3.5" />
                           <span>再抽一次</span>

@@ -1,8 +1,58 @@
 /* ================= TOOLBOX & LIVE STAGE WORKBENCH ================= */
 .toolboxRoot {
+  --tool-rim: inset 0 1px 0 var(--sb-rim, #fffffff0);
+  --tool-lift: var(--tool-rim), var(--sb-shadow-sm, 0 3px 9px #2328340f);
+  --tool-raised: var(--tool-rim), var(--sb-shadow-md, 0 8px 24px #23283416);
+  color: var(--sb-ink, var(--text));
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
+}
+
+.toolboxRoot ::selection {
+  background: var(--sb-selection, var(--soft));
+  color: var(--sb-ink, var(--text));
+}
+
+.stageFeatureTile,
+.utilityRow,
+.toolInfoBanner,
+.toolEmptyBox,
+.obsLayoutBtn,
+.marathonConfig,
+.marathonList,
+.promptStageCard,
+.bingoCell,
+.bingoCelebrateBanner,
+.releaseSongList,
+.releasePreviewBox {
+  border: 1px solid var(--sb-line, var(--line));
+  border-radius: var(--sb-radius-card, 20px);
+  background: var(--sb-glass-soft, #ffffffbd);
+  box-shadow: var(--tool-lift);
+}
+
+.stageFeatureTile,
+.obsLayoutBtn,
+.bingoCell,
+.utilityRow {
+  transition:
+    border-color 180ms var(--sb-ease-out, ease-out),
+    box-shadow 220ms var(--sb-ease-out, ease-out);
+}
+
+@media (hover: hover) {
+  .stageFeatureTile:hover,
+  .obsLayoutBtn:hover,
+  .utilityRow:hover,
+  .bingoCell:not(.winning):has(.bingoCellMain:enabled:hover) {
+    border-color: var(--sb-accent, var(--accent));
+    box-shadow: var(--tool-raised);
+  }
+}
+
+.toolboxRoot :is(.bingoCellMain, .pinCandidateBtn, .releaseSongItem):focus-visible {
+  outline-offset: -3px;
 }
 
 .toolboxOverview {
@@ -18,10 +68,31 @@
   gap: 10px;
 }
 
+.toolboxSubNav .toolTabs {
+  gap: 4px;
+  padding: 4px;
+  background: var(--sb-toolbar-bg, #ffffffe6);
+  border: 1px solid var(--sb-line, var(--line));
+  border-radius: var(--sb-radius-card, 20px);
+  box-shadow: var(--tool-lift);
+}
+
+.toolTabs .btn.ghost[aria-pressed='true'] {
+  background: var(--sb-accent-soft, var(--soft));
+  color: var(--sb-accent-ink, var(--accent-ink));
+  border-color: var(--sb-line-strong, var(--edge));
+  font-weight: 600;
+}
+
 .toolWorkspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 18px;
+}
+
+/* The grid gap already separates the sections of a workspace sheet. */
+.sheet.toolWorkspace > * + * {
+  margin-top: 0;
 }
 
 .toolHeader {
@@ -35,7 +106,7 @@
 .toolLead {
   margin: 6px 0 0;
   font-size: 13.5px;
-  color: var(--muted);
+  color: var(--sb-muted, var(--muted));
   max-width: 68ch;
 }
 
@@ -47,28 +118,26 @@
   flex-wrap: wrap;
   gap: 10px;
   padding: 11px 15px;
-  border-radius: 14px;
   font-size: 13px;
 }
 
 .toolInfoBanner {
-  background: var(--wash);
-  border: 1px solid var(--edge);
-  color: var(--accent-ink);
+  background: var(--sb-glass, var(--wash));
+  color: var(--sb-accent-ink, var(--accent-ink));
+  border-color: var(--sb-line-strong, var(--edge));
 }
 
 .toolErrorBanner {
-  background: rgba(185, 56, 72, 0.08);
-  border: 1px solid rgba(185, 56, 72, 0.25);
-  color: #9e2938;
+  border-radius: var(--sb-radius-card, 20px);
+  background: color-mix(in srgb, var(--danger, #9e2938) 7%, var(--sb-paper-light, white));
+  border: 1px solid color-mix(in srgb, var(--danger, #9e2938) 26%, transparent);
+  color: var(--danger, #9e2938);
 }
 
 .toolEmptyBox {
   text-align: center;
   padding: 36px 20px;
-  border-radius: 18px;
-  border: 1px dashed var(--line-strong);
-  background: rgba(255, 255, 255, 0.56);
+  border: 1px dashed var(--sb-line-strong, var(--line-strong));
   display: grid;
   justify-items: center;
   gap: 12px;
@@ -78,7 +147,7 @@
   margin: 0;
 }
 
-/* Primary stage feature grid: asymmetric emphasis (OBS spans full width on narrow, 2:1 feel on wide) */
+/* Live stage */
 .stageHeroGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -92,35 +161,39 @@
   text-align: left;
   gap: 10px;
   padding: 20px 22px;
-  border-radius: 20px;
-  border: 1px solid var(--line-strong);
-  background: rgba(255, 255, 255, 0.72);
-  color: var(--text);
-  transition: background-color 180ms ease, border-color 180ms ease, transform 180ms ease, box-shadow 180ms ease;
+  color: var(--sb-ink, var(--text));
 }
 
 .stageFeatureTile.primaryTile {
   grid-column: 1 / -1;
-  background: var(--wash);
-  border-color: var(--edge);
+  background:
+    radial-gradient(ellipse 50% 130% at 100% 0%, var(--sb-accent-soft, var(--soft)), transparent),
+    var(--sb-glass, var(--wash));
 }
 
-.stageFeatureTile:hover {
-  background: rgba(255, 255, 255, 0.96);
-  border-color: var(--accent);
-  box-shadow: 0 12px 28px rgba(31, 36, 48, 0.07);
-  transform: translateY(-1px);
+.primaryTile .tileIcon {
+  color: white;
+  background: var(--sb-accent-ink, var(--accent-ink));
+}
+
+.stageFeatureTile:hover .tileAction {
+  color: var(--sb-accent-ink-hover, var(--accent-ink));
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .tileAction svg { transition: transform 240ms var(--sb-ease, ease-out); }
+  .stageFeatureTile:hover .tileAction svg { transform: translate(2px, -2px); }
 }
 
 .stageFeatureTile h3 {
   font-size: 17px;
-  color: var(--text);
+  color: var(--sb-ink, var(--text));
 }
 
 .stageFeatureTile p {
   margin: 0;
   font-size: 13px;
-  color: var(--muted);
+  color: var(--sb-muted, var(--muted));
   line-height: 1.55;
 }
 
@@ -134,14 +207,16 @@
 }
 
 .tileIcon {
-  width: 34px;
-  height: 34px;
-  border-radius: 12px;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--sb-radius-key, 12px);
   display: grid;
   place-items: center;
-  background: var(--soft);
-  color: var(--accent-ink);
+  background: var(--sb-glass, var(--soft));
+  color: var(--sb-accent-ink, var(--accent-ink));
   flex-shrink: 0;
+  border: 1px solid var(--sb-line, var(--line));
+  box-shadow: var(--tool-lift);
 }
 
 .tileIcon svg {
@@ -152,7 +227,7 @@
 .tileMeta {
   font-size: 12px;
   font-weight: 500;
-  color: var(--accent-ink);
+  color: var(--sb-accent-ink, var(--accent-ink));
 }
 
 .tileAction {
@@ -163,7 +238,7 @@
   gap: 4px;
   font-size: 12.5px;
   font-weight: 600;
-  color: var(--accent-ink);
+  color: var(--sb-accent-ink, var(--accent-ink));
 }
 
 .stageDotTag {
@@ -174,18 +249,27 @@
   border-radius: 999px;
   font-size: 11.5px;
   font-weight: 500;
-  background: rgba(35, 40, 52, 0.06);
-  color: var(--muted);
 }
 
-.stageDotTag.on {
+.stageDotTag,
+.promptChip {
+  background: var(--sb-toolbar-bg, #ffffffd9);
+  color: var(--sb-sub, var(--muted));
+  border: 1px solid var(--sb-line, var(--line));
+  box-shadow: var(--tool-rim);
+}
+
+.stageDotTag.on,
+.promptChip.ok {
   background: #e6f6ee;
-  color: #15744d;
+  color: #136644;
+  border-color: #15744d38;
 }
 
-/* Publishing & share rows (clean editorial list, no nested cards) */
+/* Publishing & sharing */
 .utilityList {
   display: grid;
+  gap: 10px;
 }
 
 .utilityRow {
@@ -194,13 +278,13 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px 18px;
-  padding: 15px 0;
-  border-top: 1px solid var(--line);
+  padding: 15px 18px;
 }
 
-.utilityRow:first-child {
-  border-top: 0;
-  padding-top: 4px;
+.utilityRow.mailboxEntry {
+  padding: clamp(18px, 2.8vw, 28px);
+  border-radius: var(--sb-radius-panel, 26px);
+  background: var(--sb-glass, var(--wash));
 }
 
 .utilityMain {
@@ -218,6 +302,7 @@
 .utilityMain p {
   margin: 4px 0 0;
   font-size: 13px;
+  color: var(--sb-sub, var(--muted));
 }
 
 /* ================= OBS PANEL ================= */
@@ -233,22 +318,15 @@
   align-items: flex-start;
   gap: 3px;
   padding: 11px 14px;
-  border-radius: 14px;
-  border: 1px solid var(--line-strong);
-  background: rgba(255, 255, 255, 0.78);
-  color: var(--text);
+  color: var(--sb-ink, var(--text));
   text-align: left;
-  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
-}
-
-.obsLayoutBtn:hover {
-  border-color: var(--accent);
 }
 
 .obsLayoutBtn[aria-pressed='true'] {
-  background: var(--soft);
-  border-color: var(--btn-accent);
-  color: var(--accent-ink);
+  background: var(--sb-accent-soft, var(--soft));
+  border-color: var(--sb-accent-ink, var(--btn-accent));
+  color: var(--sb-accent-ink, var(--accent-ink));
+  box-shadow: inset 0 0 0 1px currentColor, var(--sb-shadow-sm, 0 3px 9px #2328340f);
 }
 
 .obsLayoutName {
@@ -269,7 +347,7 @@
   font-family: Inter, ui-monospace, monospace;
   font-variant-numeric: tabular-nums;
   font-size: 11.5px;
-  color: var(--muted);
+  color: var(--sb-muted, var(--muted));
 }
 
 .obsDescBar {
@@ -279,12 +357,14 @@
   flex-wrap: wrap;
   gap: 10px;
   font-size: 13px;
-  color: var(--muted);
+  color: var(--sb-muted, var(--muted));
 }
 
-.obsPreviewLarge {
+.obsPreviewStage.obsPreviewLarge {
   min-height: 240px;
   padding: 26px 18px;
+  border-radius: var(--sb-radius-card, 20px);
+  box-shadow: var(--tool-raised);
 }
 
 /* ================= MARATHON EDITOR ================= */
@@ -292,9 +372,7 @@
   display: grid;
   gap: 14px;
   padding: 16px 18px;
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.65);
-  border: 1px solid var(--line);
+  background: var(--sb-glass, #ffffffbd);
 }
 
 .configRow {
@@ -305,7 +383,7 @@
 .configLabel {
   font-size: 12.5px;
   font-weight: 600;
-  color: var(--text);
+  color: var(--sb-ink, var(--text));
 }
 
 .inlineNumField {
@@ -313,15 +391,15 @@
   align-items: center;
   gap: 6px;
   font-size: 12.5px;
-  color: var(--muted);
+  color: var(--sb-muted, var(--muted));
 }
 
 .inlineNumField input {
   width: 78px;
   padding: 5px 10px;
   border-radius: 999px;
-  border: 1px solid var(--line-strong);
-  background: #fff;
+  border: 1px solid var(--sb-line-strong, var(--line-strong));
+  background: var(--sb-paper-light, white);
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
@@ -333,10 +411,10 @@
 .pinDropdown {
   margin-top: 6px;
   max-width: 420px;
-  border-radius: 14px;
-  border: 1px solid var(--line-strong);
-  background: #fff;
-  box-shadow: 0 12px 28px rgba(31, 36, 48, 0.1);
+  border-radius: var(--sb-radius-key, 12px);
+  border: 1px solid var(--sb-line-strong, var(--line-strong));
+  background: var(--sb-paper-light, white);
+  box-shadow: var(--tool-raised);
   overflow: hidden;
 }
 
@@ -348,7 +426,7 @@
   gap: 10px;
   padding: 9px 13px;
   border: 0;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--sb-line, var(--line));
   background: transparent;
   font-size: 13px;
   text-align: left;
@@ -359,7 +437,7 @@
 }
 
 .pinCandidateBtn:hover {
-  background: var(--soft);
+  background: var(--sb-accent-soft, var(--soft));
 }
 
 .pinTag {
@@ -369,15 +447,21 @@
   padding: 4px 10px;
   border-radius: 999px;
   font-size: 12px;
-  background: var(--soft);
-  color: var(--accent-ink);
-  border: 1px solid var(--edge);
+  background: var(--sb-accent-soft, var(--soft));
+  color: var(--sb-accent-ink, var(--accent-ink));
+  border: 1px solid var(--sb-line-strong, var(--edge));
 }
 
 .pinTag.warn {
   background: rgba(185, 56, 72, 0.08);
   border-color: rgba(185, 56, 72, 0.28);
-  color: #9e2938;
+  color: var(--danger, #9e2938);
+}
+
+.pinWarning {
+  display: block;
+  margin-top: 6px;
+  color: var(--danger, #9e2938);
 }
 
 .pinTag button {
@@ -396,7 +480,7 @@
 
 .poolCountText {
   font-size: 13px;
-  color: var(--muted);
+  color: var(--sb-muted, var(--muted));
   font-variant-numeric: tabular-nums;
 }
 
@@ -405,12 +489,12 @@
   gap: 8px;
 }
 
-.marathonList {
+.marathonList,
+.releaseSongList {
   max-height: 460px;
   overflow-y: auto;
-  border-radius: 16px;
-  border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.72);
+  background: var(--sb-paper-light, white);
+  scrollbar-color: var(--sb-line-strong, var(--line-strong)) transparent;
 }
 
 .marathonRow {
@@ -419,16 +503,17 @@
   justify-content: space-between;
   gap: 10px;
   padding: 9px 12px;
-  border-bottom: 1px solid var(--line);
-  transition: background-color 140ms ease;
+  border-bottom: 1px solid var(--sb-line, var(--line));
+  transition: background-color 140ms var(--sb-ease-out, ease-out);
 }
 
 .marathonRow:last-child {
   border-bottom: 0;
 }
 
+.releaseSongItem:not(.selected):hover,
 .marathonRow:hover {
-  background: var(--soft);
+  background: var(--sb-accent-soft, var(--soft));
 }
 
 .marathonRow.dragging {
@@ -444,7 +529,7 @@
 }
 
 .dragHandle {
-  color: var(--muted);
+  color: var(--sb-muted, var(--muted));
   opacity: 0.65;
   cursor: grab;
 }
@@ -454,12 +539,13 @@
   font-variant-numeric: tabular-nums;
   font-size: 12px;
   font-weight: 600;
-  color: var(--accent-ink);
+  color: var(--sb-accent-ink, var(--accent-ink));
   min-width: 24px;
 }
 
 .marathonTrackInfo {
   display: flex;
+  overflow-wrap: anywhere;
   align-items: baseline;
   flex-wrap: wrap;
   gap: 4px 8px;
@@ -468,16 +554,16 @@
 
 .marathonTrackInfo strong {
   font-size: 14px;
-  color: var(--text);
+  color: var(--sb-ink, var(--text));
 }
 
 /* ================= MARATHON TELEPROMPTER ================= */
 .promptDeck {
-  border-radius: 26px;
-  background: rgba(255, 255, 255, 0.94);
-  border: 1px solid var(--edge);
+  border-radius: var(--sb-radius-panel, 26px);
+  background: var(--sb-glass, #fffffff0);
+  border: 1px solid var(--sb-line-strong, var(--line-strong));
   padding: clamp(18px, 3vw, 30px);
-  box-shadow: 0 18px 46px rgba(31, 36, 48, 0.08);
+  box-shadow: var(--tool-raised);
   display: grid;
   gap: 16px;
 }
@@ -505,18 +591,12 @@
   border-radius: 999px;
   font-size: 12px;
   font-weight: 500;
-  background: rgba(35, 40, 52, 0.06);
-  color: var(--muted);
-}
-
-.promptChip.ok {
-  background: #e6f6ee;
-  color: #15744d;
 }
 
 .promptChip.err {
   background: rgba(185, 56, 72, 0.1);
-  color: #9e2938;
+  color: var(--danger, #9e2938);
+  border-color: #b9384840;
 }
 
 .promptMeterRow {
@@ -538,12 +618,12 @@
   font-variant-numeric: tabular-nums;
   font-size: clamp(22px, 3.6vw, 30px);
   font-weight: 700;
-  color: var(--accent-ink);
+  color: var(--sb-accent-ink, var(--accent-ink));
 }
 
 .promptStats {
   font-size: 13px;
-  color: var(--muted);
+  color: var(--sb-muted, var(--muted));
   font-variant-numeric: tabular-nums;
 }
 
@@ -552,31 +632,32 @@
   font-variant-numeric: tabular-nums;
   font-size: clamp(20px, 3vw, 26px);
   font-weight: 600;
-  color: var(--text);
+  color: var(--sb-ink, var(--text));
 }
 
 .promptProgressTrack {
   height: 6px;
   border-radius: 999px;
-  background: var(--soft);
+  background: var(--sb-accent-soft, var(--soft));
   overflow: hidden;
+  box-shadow: inset 0 1px 2px var(--sb-line, var(--line));
 }
 
 .promptProgressFill {
   height: 100%;
-  background: var(--btn-accent);
+  background: linear-gradient(90deg, var(--sb-accent, var(--accent)), var(--sb-accent-ink, var(--btn-accent)));
   border-radius: 999px;
-  transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: width 220ms var(--sb-ease, ease-out);
 }
 
 .promptStageCard {
   padding: clamp(28px, 5vw, 48px) clamp(18px, 3vw, 32px);
-  border-radius: 22px;
-  background: var(--wash);
-  border: 1px solid var(--edge);
+  background: var(--sb-glass, var(--wash));
   text-align: center;
   display: grid;
   gap: 10px;
+  border-color: var(--sb-line-strong, var(--line-strong));
+  overflow-wrap: anywhere;
 }
 
 .promptCurrentLabel {
@@ -587,15 +668,15 @@
   gap: 8px;
   font-size: 13.5px;
   font-weight: 600;
-  color: var(--accent-ink);
+  color: var(--sb-accent-ink, var(--accent-ink));
   font-variant-numeric: tabular-nums;
 }
 
 .promptReSingTag {
   padding: 2px 10px;
   border-radius: 999px;
-  background: #fff;
-  color: var(--text);
+  background: var(--sb-paper-light, white);
+  color: var(--sb-ink, var(--text));
   font-size: 12px;
   font-weight: 500;
 }
@@ -605,19 +686,19 @@
   font-size: clamp(32px, 6.2vw, 58px);
   line-height: 1.2;
   letter-spacing: 0.02em;
-  color: var(--text);
+  color: var(--sb-ink, var(--text));
 }
 
 .promptSongArtist {
   margin: 0;
   font-size: clamp(16px, 2.4vw, 22px);
-  color: var(--muted);
+  color: var(--sb-muted, var(--muted));
 }
 
 .promptNextRow {
   margin-top: 14px;
   padding-top: 14px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--sb-line, var(--line));
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -629,14 +710,14 @@
 .promptNextTag {
   padding: 2px 9px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.88);
-  color: var(--muted);
+  background: var(--sb-toolbar-bg, #ffffffe0);
+  color: var(--sb-muted, var(--muted));
   font-size: 12px;
   font-weight: 600;
 }
 
 .promptNextTitle {
-  color: var(--text);
+  color: var(--sb-ink, var(--text));
   font-weight: 500;
 }
 
@@ -654,11 +735,11 @@
   gap: 12px;
 }
 
-.promptPrimaryBtn {
+.btn.promptPrimaryBtn {
   min-height: 60px;
   font-size: 17px;
   font-weight: 600;
-  border-radius: 18px;
+  border-radius: var(--sb-radius-card, 20px);
   width: 100%;
   gap: 10px;
 }
@@ -678,11 +759,11 @@
   gap: 10px;
 }
 
-.promptTouchBtn {
+.btn.promptTouchBtn {
   min-height: 52px;
   font-size: 14px;
   font-weight: 500;
-  border-radius: 16px;
+  border-radius: var(--sb-radius-key, 12px);
 }
 
 .promptFooterRow {
@@ -692,7 +773,7 @@
   flex-wrap: wrap;
   gap: 10px;
   padding-top: 6px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--sb-line, var(--line));
 }
 
 /* ================= BINGO BOARD ================= */
@@ -710,11 +791,21 @@
   justify-content: center;
   gap: 8px;
   padding: 12px 16px;
-  border-radius: 16px;
-  background: var(--soft);
-  border: 1px solid var(--btn-accent);
-  color: var(--accent-ink);
+  background: var(--sb-glass, var(--soft));
+  color: var(--sb-accent-ink, var(--accent-ink));
   font-size: 15px;
+  border-color: var(--sb-accent, var(--accent));
+}
+
+.bingoSummary {
+  font-size: 13px;
+  color: var(--sb-muted, var(--muted));
+}
+
+.bingoSummary strong,
+.bingoCell.checked .bingoCellNum {
+  color: var(--sb-accent-ink, var(--accent-ink));
+  font-weight: 600;
 }
 
 .bingoGrid {
@@ -726,21 +817,19 @@
 .bingoCell {
   display: flex;
   flex-direction: column;
-  border-radius: 18px;
-  border: 1px solid var(--line-strong);
-  background: rgba(255, 255, 255, 0.86);
   overflow: hidden;
-  transition: border-color 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
+  overflow-wrap: anywhere;
 }
 
 .bingoCell.checked {
-  background: var(--wash);
-  border-color: var(--accent);
+  background: var(--sb-accent-soft, var(--soft));
+  border-color: var(--sb-accent, var(--accent));
 }
 
 .bingoCell.winning {
-  border-color: var(--btn-accent);
-  box-shadow: 0 0 0 2px var(--soft);
+  border-color: var(--sb-accent-ink, var(--btn-accent));
+  box-shadow: inset 0 0 0 1px var(--sb-accent-ink, var(--btn-accent)), var(--sb-shadow-md, 0 8px 24px #23283416);
+  background: var(--sb-selection, var(--soft));
 }
 
 .bingoCellMain {
@@ -768,14 +857,14 @@
   font-variant-numeric: tabular-nums;
   font-size: 12px;
   font-weight: 600;
-  color: var(--muted);
+  color: var(--sb-muted, var(--muted));
 }
 
 .bingoStamp {
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: var(--btn-accent);
+  background: var(--sb-accent-ink, var(--btn-accent));
   color: #fff;
   display: grid;
   place-items: center;
@@ -790,25 +879,25 @@
   font-family: 'Noto Serif SC', Georgia, serif;
   font-size: 16px;
   line-height: 1.3;
-  color: var(--text);
+  color: var(--sb-ink, var(--text));
 }
 
 .bingoCellArtist {
   font-size: 12px;
-  color: var(--muted);
+  color: var(--sb-muted, var(--muted));
 }
 
 .bingoBlindHint {
   margin-top: auto;
   font-size: 11px;
-  color: var(--accent-ink);
+  color: var(--sb-accent-ink, var(--accent-ink));
 }
 
 .bingoCellFoot {
   padding: 4px 8px 8px;
   display: flex;
   justify-content: flex-end;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--sb-line, var(--line));
 }
 
 /* ================= RELEASE REPORT ================= */
@@ -834,10 +923,6 @@
 
 .releaseSongList {
   max-height: 300px;
-  overflow-y: auto;
-  border-radius: 16px;
-  border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.72);
 }
 
 .releaseSongItem {
@@ -847,9 +932,10 @@
   gap: 10px;
   padding: 9px 12px;
   border: 0;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--sb-line, var(--line));
   background: transparent;
   text-align: left;
+  transition: background-color 140ms var(--sb-ease-out, ease-out);
 }
 
 .releaseSongItem:last-child {
@@ -857,12 +943,12 @@
 }
 
 .releaseSongItem.selected {
-  background: var(--soft);
+  background: var(--sb-selection, var(--soft));
 }
 
 .releaseSongItem.selected .checkDot {
-  background: var(--btn-accent);
-  border-color: var(--btn-accent);
+  background: var(--sb-accent-ink, var(--btn-accent));
+  border-color: var(--sb-accent-ink, var(--btn-accent));
 }
 
 .releaseSongText {
@@ -872,16 +958,17 @@
   gap: 4px 8px;
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .releasePreviewBox {
-  border-radius: 18px;
   overflow: hidden;
-  border: 1px solid var(--line-strong);
-  background: rgba(255, 255, 255, 0.7);
+  background: var(--sb-glass, #ffffffbd);
   aspect-ratio: 3 / 4;
   display: grid;
   place-items: center;
+  border-color: var(--sb-line-strong, var(--line-strong));
+  box-shadow: var(--tool-raised);
 }
 
 .releasePreviewImg {
@@ -895,7 +982,7 @@
   display: grid;
   justify-items: center;
   gap: 8px;
-  color: var(--muted);
+  color: var(--sb-muted, var(--muted));
   font-size: 13px;
 }
 
@@ -918,6 +1005,12 @@
   .stageHeroGrid {
     grid-template-columns: 1fr;
   }
+  .utilityRow,
+  .stageFeatureTile,
+  .marathonConfig { padding: 14px; }
+  .obsLayoutBtn { padding: 10px; }
+  .obsLayoutBtn,
+  .bingoCell { border-radius: var(--sb-radius-key, 12px); }
   .bingoGrid {
     gap: 8px;
   }
@@ -951,7 +1044,7 @@
     position: fixed;
     inset: 0;
     z-index: 30;
-    background: var(--paper, white);
+    background: var(--sb-paper, var(--paper, white));
     border: 0;
     border-radius: 0;
     padding: max(10px, env(safe-area-inset-top)) 12px max(10px, env(safe-area-inset-bottom));

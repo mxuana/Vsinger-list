@@ -203,7 +203,7 @@ export const MixDrawer: React.FC<MixDrawerProps> = ({
     <dialog
       ref={dialogRef}
       aria-labelledby="mix-drawer-title"
-      className="mix-modal sea-dialog dossier"
+      className="mix-modal sea-dialog sb-panel dossier"
       onCancel={(e) => {
         e.preventDefault();
         onClose();
@@ -212,21 +212,21 @@ export const MixDrawer: React.FC<MixDrawerProps> = ({
         if (e.target === dialogRef.current) onClose();
       }}
     >
-      <div className="mix-modal-inner sea-dialog-inner" style={{ background: singer.theme.noticeGradient }}>
-        <header className="flex items-center justify-between gap-3 border-b border-[var(--hairline)] px-5 py-4">
+      <div className="mix-modal-inner sea-dialog-inner">
+        <header className="sb-panel-head">
           <div className="min-w-0">
             <h2
               id="mix-drawer-title"
-              className="font-display-serif truncate text-[19px] font-semibold text-[var(--text-primary)]"
+              className="font-display-serif truncate text-[19px] font-semibold text-[var(--sb-ink,var(--text-primary))]"
             >
               {singer.name} · 待点夹
             </h2>
-            <p className="font-mono-num mt-0.5 text-[12px] text-[var(--text-secondary)]">
-              已收藏 {items.length} / {MIX_MAX_SONGS} 首 · 逐首单点复制指令
+            <p className="font-mono-num mt-1 text-[12px] text-[var(--sb-sub,var(--text-secondary))]">
+              <span className="sb-tag inline-block px-2 py-0.5">已收藏 {items.length} / {MIX_MAX_SONGS} 首</span> · 逐首单点复制指令
             </p>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5">
             {items.length > 0 && (
               <button
                 type="button"
@@ -234,7 +234,7 @@ export const MixDrawer: React.FC<MixDrawerProps> = ({
                   onClear();
                   onClose();
                 }}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] text-[var(--text-secondary)] transition-colors hover:bg-black/[0.05] hover:text-[var(--text-primary)]"
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] text-[var(--sb-sub,var(--text-secondary))] transition-colors sb-quiet"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>清空</span>
@@ -244,7 +244,7 @@ export const MixDrawer: React.FC<MixDrawerProps> = ({
               type="button"
               aria-label="关闭待点夹"
               onClick={onClose}
-              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-white/85 text-[var(--text-secondary)] ring-1 ring-black/8 transition-colors hover:bg-white hover:text-[var(--text-primary)]"
+              className="sb-round"
             >
               <X className="h-4 w-4" />
             </button>
@@ -256,19 +256,14 @@ export const MixDrawer: React.FC<MixDrawerProps> = ({
             <div
               role="tablist"
               aria-label="待点夹视图"
-              className="grid w-full grid-cols-2 rounded-full bg-black/[0.05] p-1 text-[13px]"
+              className="mix-tabs grid w-full grid-cols-2 rounded-full p-1 text-[13px]"
             >
               <button
                 type="button"
                 role="tab"
                 aria-selected={tab === 'list'}
                 onClick={() => setTab('list')}
-                className="cursor-pointer rounded-full py-1.5 font-medium transition-colors"
-                style={{
-                  backgroundColor: tab === 'list' ? '#FFFFFF' : 'transparent',
-                  color: tab === 'list' ? singer.theme.accent : 'var(--text-secondary)',
-                  boxShadow: tab === 'list' ? '0 2px 8px rgba(28,34,48,0.08)' : 'none',
-                }}
+                className="cursor-pointer rounded-full py-1.5 font-medium"
               >
                 曲目清单与寄语
               </button>
@@ -277,12 +272,7 @@ export const MixDrawer: React.FC<MixDrawerProps> = ({
                 role="tab"
                 aria-selected={tab === 'card'}
                 onClick={() => setTab('card')}
-                className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full py-1.5 font-medium transition-colors"
-                style={{
-                  backgroundColor: tab === 'card' ? '#FFFFFF' : 'transparent',
-                  color: tab === 'card' ? singer.theme.accent : 'var(--text-secondary)',
-                  boxShadow: tab === 'card' ? '0 2px 8px rgba(28,34,48,0.08)' : 'none',
-                }}
+                className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full py-1.5 font-medium"
               >
                 <ImageIcon className="h-3.5 w-3.5" />
                 <span>私藏安利磁带</span>
@@ -296,15 +286,14 @@ export const MixDrawer: React.FC<MixDrawerProps> = ({
             <div
               role="status"
               aria-live="polite"
-              className="mb-3 flex items-center justify-center gap-1.5 rounded-full bg-white/95 px-3.5 py-1.5 text-[12px] font-medium shadow-xs ring-1 ring-black/8"
-              style={{ color: `var(--ty-rose, ${singer.theme.accent})` }}
+              className="mb-3 flex items-center justify-center gap-1.5 sb-chip sb-emphasis px-3.5 py-1.5 text-[12px] font-medium"
             >
               <Check className="h-3.5 w-3.5 shrink-0" />
               <span className="truncate">{localNotice}</span>
             </div>
           )}
           {items.length === 0 ? (
-            <div className="py-12 text-center text-[13.5px] text-[var(--text-secondary)]">
+            <div className="py-12 text-center text-[13.5px] text-[var(--sb-sub,var(--text-secondary))]">
               待点夹还是空的，点击歌名右侧加号即可收进磁带。
             </div>
           ) : tab === 'list' ? (
@@ -316,28 +305,22 @@ export const MixDrawer: React.FC<MixDrawerProps> = ({
                     universalGiftSignature && songPriceSignature(song) === universalGiftSignature
                   );
                   const tierLabel = isUniversal ? '' : priceLabel(song);
-                  const brandColor = `var(--ty-rose, ${singer.theme.accent})`;
                   return (
                     <li
                       key={song.id}
-                      className="flex items-center gap-2 rounded-2xl bg-white/88 px-3 py-2 ring-1 ring-black/[0.06]"
+                      className="sb-card grid grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-2 px-3 py-2 min-[500px]:flex"
                     >
                       <button
                         type="button"
                         aria-pressed={entry.requested}
                         aria-label={entry.requested ? `取消已点标记 ${song.title}` : `标记已点 ${song.title}`}
                         onClick={() => onToggleRequested(song.id)}
-                        className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full border transition-colors"
-                        style={{
-                          borderColor: entry.requested ? brandColor : 'rgba(35,40,52,0.2)',
-                          backgroundColor: entry.requested ? brandColor : 'transparent',
-                          color: entry.requested ? '#FFFFFF' : 'transparent',
-                        }}
+                        className="mix-toggle flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full"
                       >
                         <Check className="h-3.5 w-3.5" />
                       </button>
 
-                      <span className="font-mono-num w-5 shrink-0 text-[11.5px] text-[var(--text-secondary)]">
+                      <span className="font-mono-num w-5 shrink-0 text-[11.5px] text-[var(--sb-sub,var(--text-secondary))]">
                         {String(pos + 1).padStart(2, '0')}
                       </span>
 
@@ -345,37 +328,33 @@ export const MixDrawer: React.FC<MixDrawerProps> = ({
                         <div className="flex items-center gap-1.5">
                           <span
                             className={`truncate text-[14px] font-medium ${
-                              entry.requested ? 'line-through opacity-55' : 'text-[var(--text-primary)]'
+                              entry.requested ? 'line-through opacity-55' : 'text-[var(--sb-ink,var(--text-primary))]'
                             }`}
                           >
                             {song.title}
                           </span>
                           {tierLabel && (
-                            <span className="shrink-0 rounded-full bg-black/[0.06] px-1.5 py-[1px] text-[10px] font-medium text-[var(--text-secondary)]">
+                            <span className="max-w-[55%] shrink-0 truncate sb-tag px-1.5 py-[1px] text-[10px] font-medium">
                               {tierLabel}
                             </span>
                           )}
                         </div>
                         {song.artist && (
                           <div
-                            className="truncate text-[11.5px]"
-                            style={{ color: `var(--ty-sub, ${singer.theme.artistTint})` }}
+                            className="truncate text-[11.5px] text-[var(--sb-sub,var(--text-secondary))]"
                           >
                             {song.artist}
                           </div>
                         )}
                       </div>
 
-                      <div className="flex shrink-0 items-center gap-1">
+                      <div className="col-span-3 flex shrink-0 items-center justify-end gap-1">
                         <button
                           type="button"
                           onClick={() => handleCopyOne(song)}
                           aria-label={`复制单首点歌指令 ${song.title}`}
-                          className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full px-2.5 text-[11.5px] font-medium transition-colors"
-                          style={{
-                            backgroundColor: isCopied ? singer.theme.accent : singer.theme.accentSoft,
-                            color: isCopied ? '#FFFFFF' : singer.theme.accent,
-                          }}
+                          className="mix-copy inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 text-[12px] font-medium"
+                          data-copied={isCopied}
                         >
                           {isCopied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
                           <span>复制</span>
@@ -386,7 +365,7 @@ export const MixDrawer: React.FC<MixDrawerProps> = ({
                           disabled={pos === 0}
                           onClick={() => onMove(index, -1)}
                           aria-label={`上移 ${song.title}`}
-                          className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-black/[0.05] disabled:cursor-not-allowed disabled:opacity-30"
+                          className="flex size-8 cursor-pointer items-center justify-center rounded-full text-[var(--sb-sub,var(--text-secondary))] sb-quiet disabled:cursor-not-allowed disabled:opacity-30"
                         >
                           <ArrowUp className="h-3.5 w-3.5" />
                         </button>
@@ -396,7 +375,7 @@ export const MixDrawer: React.FC<MixDrawerProps> = ({
                           disabled={pos === items.length - 1}
                           onClick={() => onMove(index, 1)}
                           aria-label={`下移 ${song.title}`}
-                          className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-black/[0.05] disabled:cursor-not-allowed disabled:opacity-30"
+                          className="flex size-8 cursor-pointer items-center justify-center rounded-full text-[var(--sb-sub,var(--text-secondary))] sb-quiet disabled:cursor-not-allowed disabled:opacity-30"
                         >
                           <ArrowDown className="h-3.5 w-3.5" />
                         </button>
@@ -405,7 +384,7 @@ export const MixDrawer: React.FC<MixDrawerProps> = ({
                           type="button"
                           onClick={() => onRemove(song.id)}
                           aria-label={`移除 ${song.title}`}
-                          className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-black/[0.05] hover:text-[var(--text-primary)]"
+                          className="flex size-8 cursor-pointer items-center justify-center rounded-full text-[var(--sb-sub,var(--text-secondary))] sb-quiet"
                         >
                           <X className="h-3.5 w-3.5" />
                         </button>
@@ -415,12 +394,12 @@ export const MixDrawer: React.FC<MixDrawerProps> = ({
                 })}
               </ul>
 
-              <div className="rounded-2xl bg-white/82 p-3.5 ring-1 ring-black/[0.06]">
+              <div className="sb-card p-3.5">
                 <div className="mb-1.5 flex items-center justify-between text-[12px]">
-                  <label htmlFor="mix-note-input" className="font-medium text-[var(--text-primary)]">
+                  <label htmlFor="mix-note-input" className="font-medium text-[var(--sb-ink,var(--text-primary))]">
                     手写安利寄语（选填）
                   </label>
-                  <span className="font-mono-num text-[11px] text-[var(--text-secondary)]">
+                  <span className="font-mono-num text-[11px] text-[var(--sb-sub,var(--text-secondary))]">
                     {noteLen} / {MIX_MAX_NOTE_CHARS}
                   </span>
                 </div>
@@ -430,7 +409,7 @@ export const MixDrawer: React.FC<MixDrawerProps> = ({
                   value={note}
                   onChange={(e) => onChangeNote(e.target.value)}
                   placeholder="写一句安利给朋友的话，会印在磁带票根与分享链接里…"
-                  className="w-full resize-none rounded-xl bg-[var(--bg-page)] px-3 py-2 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/75 focus:ring-1 focus:ring-[var(--accent)] focus:outline-none"
+                  className="sb-field w-full resize-none px-3 py-2 text-[16px] sm:text-[13.5px]"
                 />
               </div>
             </div>
@@ -438,17 +417,17 @@ export const MixDrawer: React.FC<MixDrawerProps> = ({
             <div className="space-y-3">
               <div className="mix-preview-stage" aria-busy={rendering}>
                 {renderError ? (
-                  <p role="alert" className="text-[13px] text-[var(--text-secondary)]">
+                  <p role="alert" className="text-[13px] text-[var(--sb-sub,var(--text-secondary))]">
                     磁带卡片绘制失败，请切回清单后重试
                   </p>
                 ) : rendering || !cardUrl ? (
-                  <p className="text-[13px] text-[var(--text-secondary)]">正在绘制 1440 × 1920 高清磁带票根…</p>
+                  <p className="text-[13px] text-[var(--sb-sub,var(--text-secondary))]">正在绘制 1440 × 1920 高清磁带票根…</p>
                 ) : (
                   <img src={cardUrl} alt={`${singer.name} 私藏安利磁带票根卡`} />
                 )}
               </div>
 
-              <p className="text-center text-[12px] text-[var(--text-secondary)]">
+              <p className="text-center text-[12px] text-[var(--sb-sub,var(--text-secondary))]">
                 1440 × 1920 px · 扫码可直达这份私藏曲目清单
                 {qrNoteOmitted ? '（二维码已自动精简以保证秒扫，完整寄语保留在卡面）' : ''}
               </p>
@@ -457,22 +436,21 @@ export const MixDrawer: React.FC<MixDrawerProps> = ({
         </div>
 
         {items.length > 0 && (
-          <footer className="flex flex-wrap items-center gap-2 border-t border-[var(--hairline)] bg-white/70 px-5 py-3.5">
+          <footer className="sb-panel-foot">
             {tab === 'list' ? (
               <>
                 <button
                   type="button"
                   onClick={handleCopyShareLink}
-                  className="inline-flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-white px-4 text-[13px] font-medium text-[var(--text-primary)] ring-1 ring-black/10 transition-colors hover:bg-black/[0.02]"
+                  className="sb-secondary flex-1"
                 >
-                  {linkCopied ? <Check className="h-4 w-4 text-[#1D8A5E]" /> : <Link2 className="h-4 w-4" />}
+                  {linkCopied ? <Check className="h-4 w-4 sb-emphasis" /> : <Link2 className="h-4 w-4" />}
                   <span>{linkCopied ? '链接已复制' : '复制磁带链接'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setTab('card')}
-                  className="inline-flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full px-4 text-[13px] font-medium text-white transition-opacity hover:opacity-92"
-                  style={{ backgroundColor: `var(--ty-rose, ${singer.theme.accent})` }}
+                  className="sb-primary flex-1"
                 >
                   <ImageIcon className="h-4 w-4" />
                   <span>生成安利磁带 PNG</span>
@@ -484,19 +462,16 @@ export const MixDrawer: React.FC<MixDrawerProps> = ({
                   type="button"
                   disabled={!cardBlob}
                   onClick={handleCopyImage}
-                  className="inline-flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-white px-4 text-[13px] font-medium text-[var(--text-primary)] ring-1 ring-black/10 transition-colors hover:bg-black/[0.02] disabled:cursor-not-allowed disabled:opacity-45"
+                  className="sb-secondary flex-1"
                 >
-                  {imageCopied ? <Check className="h-4 w-4 text-[#1D8A5E]" /> : <Copy className="h-4 w-4" />}
+                  {imageCopied ? <Check className="h-4 w-4 sb-emphasis" /> : <Copy className="h-4 w-4" />}
                   <span>{imageCopied ? '已复制图片' : '复制图片'}</span>
                 </button>
                 <a
                   href={cardUrl || undefined}
                   download={`${sanitizeFilename(singer.id, 'mixtape')}_mixtape_${items.length}tracks.png`}
                   aria-disabled={!cardUrl}
-                  className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-full px-4 text-[13px] font-medium text-white transition-opacity ${
-                    cardUrl ? 'cursor-pointer hover:opacity-92' : 'pointer-events-none opacity-45'
-                  }`}
-                  style={{ backgroundColor: `var(--ty-rose, ${singer.theme.accent})` }}
+                  className="sb-primary flex-1"
                 >
                   <Download className="h-4 w-4" />
                   <span>下载高清 PNG</span>

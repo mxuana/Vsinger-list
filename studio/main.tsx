@@ -194,31 +194,30 @@ async function api<T>(path: string, body?: object): Promise<T> {
   return value;
 }
 
-function darkenHex(hex: string, factor = 0.82): string {
-  const clean = hex.replace('#', '');
-  if (clean.length !== 6) return hex;
-  const n = parseInt(clean, 16);
-  const r = Math.max(0, Math.round(((n >> 16) & 255) * factor));
-  const g = Math.max(0, Math.round(((n >> 8) & 255) * factor));
-  const b = Math.max(0, Math.round((n & 255) * factor));
-  return '#' + [r, g, b].map((c) => c.toString(16).padStart(2, '0')).join('');
+// Match the draft palette, including when the singer previews another preset.
+const themeKeys = new Map([
+  ['#627fce', 'moxy'],
+  ['#3b5e91', 'koi'],
+  ['#a12e3d', 'linsuyue'],
+  ['#d46a8e', 'tangyu'],
+]);
+
+function loginTheme({ info, singerId }: Identity): SingerTheme {
+  const accent = info?.accent?.toLowerCase();
+  const preset = PRESET_THEMES.find(({ theme }) => {
+    const key = theme.accent.toLowerCase();
+    return accent ? key === accent : singerId && themeKeys.get(key) === singerId;
+  });
+  if (preset) return preset.theme;
+  const fallback = PRESET_THEMES[0].theme;
+  return accent ? { ...fallback, accent } : fallback;
 }
 
 function palette(theme: SingerTheme) {
-  const [a, b, c] = theme.causticColors;
-  const darkAccent = theme.accent.toLowerCase() === '#3b5e91' ? theme.accent : darkenHex(theme.accent, 0.8);
   return {
     '--paper': theme.bgPage,
     '--accent': theme.accent,
-    '--btn-accent': darkAccent,
-    '--accent-ink': darkAccent,
-    '--soft': theme.accentSoft,
-    '--wash': theme.noticeGradient,
-    '--edge': theme.noticeBorder,
     '--disc': theme.discGradient || theme.discTint,
-    '--a': a + '68',
-    '--b': b + '55',
-    '--c': c + '48',
   } as CSSProperties;
 }
 
@@ -415,10 +414,8 @@ function App() {
 
   const admin = identity.role === 'admin';
   const profile = record?.profile;
-  const theme =
-    profile?.theme ??
-    PRESET_THEMES.find((t) => t.theme.accent === identity.info?.accent)?.theme ??
-    PRESET_THEMES[0].theme;
+  const theme = profile?.theme ?? loginTheme(identity);
+  const themeKey = themeKeys.get(theme.accent.toLowerCase());
   const base = (id: string) => (identity.role === 'admin' ? 'admin/singers/' + id + '/' : 'me/');
   const prefix = profile ? base(profile.id) : '';
   const discard = () => (!dirty && !recoverableDraft) || confirm(
@@ -849,8 +846,8 @@ function App() {
   const shellStyle = { '--dock-h': dockHeight + 'px' } as CSSProperties;
 
   return (
-    <main style={{ ...palette(theme), ...shellStyle }}>
-      <div className="water" />
+    <main data-singer-theme={themeKey} style={{ ...palette(theme), ...shellStyle }}>
+      <div className="water" aria-hidden="true" />
       {toast && (
         <div role="status" className={'notice' + (toast.kind === 'err' ? ' err' : '')}>
           <span>{toast.text}</span>
@@ -1524,13 +1521,13 @@ function App() {
                 <div>…及其他 {draftSummary.added.length - 6} 首新增曲目</div>
               )}
               {draftSummary.removed.slice(0, 6).map((s) => (
-                <div key={'del-' + s.id} style={{ color: '#b93848' }}>
+                <div key={'del-' + s.id} className="deletion">
                   - {s.title}
                   {s.artist ? ` - ${s.artist}` : ''}
                 </div>
               ))}
               {draftSummary.removed.length > 6 && (
-                <div style={{ color: '#b93848' }}>
+                <div className="deletion">
                   …及其他 {draftSummary.removed.length - 6} 首移除曲目
                 </div>
               )}

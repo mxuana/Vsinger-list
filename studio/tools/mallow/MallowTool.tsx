@@ -104,7 +104,7 @@ export function MallowTool({ singer, requestAvatar, volume, getCsrf, onNotify }:
 
   const initial = edit === 'update' ? box : undefined;
   return <div className="sheetGrid mallowTool">
-    <section className="sheet">
+    <section className="sheet mallowActivity">
       <div className="line">
         <h2>棉花糖 · 匿名收信箱</h2>
         <div className="row">
@@ -114,7 +114,7 @@ export function MallowTool({ singer, requestAvatar, volume, getCsrf, onNotify }:
       </div>
       {busy && !boxes.length && <small role="status">正在读取活动…</small>}
       {error && <p className="toolErrorBanner" role="alert">{error}</p>}
-      {!!boxes.length && <div className="row">
+      {!!boxes.length && <div className="row mallowPicker">
         <select aria-label="切换活动" value={id ?? ''} disabled={busy || !!edit}
           onChange={e => { setId(Number(e.target.value)); setError(''); setQr(false); }}>
           {boxes.map(b => <option key={b.id} value={b.id}>{b.title} · {boxStates[b.status]} · {b.unread} 未读</option>)}
@@ -157,7 +157,7 @@ export function MallowTool({ singer, requestAvatar, volume, getCsrf, onNotify }:
         <p className="mallowDescription">{box.description || '暂无活动描述'}</p>
         <small>每封最多 {box.max_length} 字 · {box.deadline ? new Date(box.deadline * 1000).toLocaleString('zh-CN') + ' 截止' : '不限时间'}
           {box.status === 'draft' && ' · 草稿仅自己可见，开启后链接生效'}</small>
-        <div className="row">
+        <div className="row mallowShare">
           <button className="btn sm" disabled={busy} onClick={async () => {
             if (await copyToClipboard(url)) onNotify('活动链接已复制');
             else prompt('请手动复制活动链接', url);

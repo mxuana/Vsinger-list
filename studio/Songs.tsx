@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   Check,
   CheckSquare,
@@ -750,6 +750,7 @@ export function Songs({
           <Search />
           <input
             type="search"
+            aria-label="搜歌名 / 原唱 / 风格"
             placeholder="搜歌名 / 原唱 / 风格"
             value={q}
             onChange={(e) => {
@@ -803,11 +804,12 @@ export function Songs({
       </div>
 
       {showChipBar && (
-        <div className="chipBar">
+        <div className="chipBar" role="group" aria-label="筛选曲目">
           {featuredCount > 0 && (
             <button
               type="button"
-              className={'filterChip featuredChip' + (filter === 'featured' ? ' active' : filter ? ' dim' : '')}
+              className="filterChip featuredChip"
+              aria-pressed={filter === 'featured'}
               onClick={() => {
                 setFilter(filter === 'featured' ? '' : 'featured');
                 setPage(1);
@@ -821,7 +823,8 @@ export function Songs({
           {newCount > 0 && (
             <button
               type="button"
-              className={'filterChip newChip' + (filter === 'new' ? ' active' : filter ? ' dim' : '')}
+              className="filterChip newChip"
+              aria-pressed={filter === 'new'}
               onClick={() => {
                 setFilter(filter === 'new' ? '' : 'new');
                 setPage(1);
@@ -835,7 +838,8 @@ export function Songs({
           {hasFreeSongs && (
             <button
               type="button"
-              className={'filterChip' + (filter === 'free' ? ' active' : filter ? ' dim' : '')}
+              className="filterChip"
+              aria-pressed={filter === 'free'}
               onClick={() => {
                 setFilter(filter === 'free' ? '' : 'free');
                 setPage(1);
@@ -851,12 +855,8 @@ export function Songs({
               <button
                 key={t}
                 type="button"
-                className={'filterChip' + (filter && !active ? ' dim' : '')}
-                style={{
-                  color: meta.color,
-                  background: active ? meta.bgTint : 'rgba(255,255,255,0.82)',
-                  boxShadow: active ? `inset 0 0 0 1.5px ${meta.color}` : undefined,
-                }}
+                className="filterChip"
+                aria-pressed={active}
                 onClick={() => {
                   setFilter(active ? '' : t);
                   setPage(1);
@@ -898,7 +898,7 @@ export function Songs({
       )}
 
       {!list.length ? (
-        <p style={{ textAlign: 'center', padding: '44px 0' }}>{songs.length ? '没有找到匹配的曲目，换个关键词或重置筛选试试' : '还没有曲目，点击新增或批量导入'}</p>
+        <p className="emptySongs">{songs.length ? '没有找到匹配的曲目，换个关键词或重置筛选试试' : '还没有曲目，点击新增或批量导入'}</p>
       ) : viewMode === 'all' ? (
         <>
           <div className={'trackGrid' + (batchMode ? ' singleCol' : '')}>
@@ -932,12 +932,11 @@ export function Songs({
             const shown = expanded ? groupSongs : groupSongs.slice(0, chapterLimit);
             return (
               <section className="chapter" key={styleName}>
-                <div className="chapterHead">
-                  <div className="chapterTitle">
-                    <span className="jewel" style={{ backgroundColor: dotColor, opacity: 1 }} />
-                    <h3>{styleName}</h3>
-                    <span className="chapterMeta">{groupSongs.length} 首</span>
-                  </div>
+                <div className="chapterHead" style={{ '--chapter-color': dotColor } as CSSProperties}>
+                  <span className="chapterDot" aria-hidden="true" />
+                  <h3>{styleName}</h3>
+                  <span className="chapterLine" aria-hidden="true" />
+                  <span className="chapterMeta">{groupSongs.length} 首</span>
                   {batchMode && (
                     <button
                       type="button"

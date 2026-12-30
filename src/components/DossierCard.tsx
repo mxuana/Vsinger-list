@@ -28,11 +28,10 @@ export function DossierCard({
   const [copyStatus, setCopyStatus] = useState('');
   const [openedOnce, setOpenedOnce] = useState(false);
   const { fanGroup, musicAccount, profileFacts, lore, guardPerks, bonusTitle, bonusNote, bonusItems } = dossier;
-  const { accent, accentSoft, bgPage, noticeBorder } = singer.theme;
-  const brandColor = `var(--ty-rose, ${accent})`;
-  const tint = { color: brandColor, background: accentSoft };
+  const { accent, accentSoft } = singer.theme;
+  const brandColor = `var(--sb-accent-ink, var(--ty-rose, ${accent}))`;
   const heading = 'font-display-serif text-lg font-semibold tracking-wide';
-  const section = 'mt-5 border-t border-black/[.08] pt-4';
+  const section = 'mt-5 border-t border-[var(--sb-line,var(--hairline))] pt-4';
   const hasStanding = Boolean(standingArt);
 
   // If the dossier component unmounts while open (e.g., remote config disabled it), reset parent modal state.
@@ -48,8 +47,7 @@ export function DossierCard({
       <button
         type="button"
         aria-haspopup="dialog"
-        className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border bg-white/85 px-3.5 py-1.5 text-xs font-medium transition-colors duration-150 hover:bg-white active:scale-[0.97]"
-        style={{ color: brandColor, borderColor: noticeBorder }}
+        className="sb-secondary px-3.5 py-1.5"
         onPointerEnter={() => onTriggerHoverChange?.(true)}
         onPointerLeave={() => onTriggerHoverChange?.(false)}
         onFocus={() => onTriggerHoverChange?.(true)}
@@ -67,8 +65,7 @@ export function DossierCard({
       <dialog
         ref={ref}
         aria-labelledby="dossier-title"
-        className={`dossier sea-dialog m-auto max-h-[90dvh] ${hasStanding ? 'w-[min(760px,94vw)]' : 'w-[min(640px,94vw)]'} max-w-none overscroll-contain rounded-3xl text-[var(--text-primary)] shadow-2xl`}
-        style={{ background: bgPage }}
+        className={`dossier sea-dialog sb-panel m-auto max-h-[90dvh] ${hasStanding ? 'w-[min(760px,94vw)]' : 'w-[min(640px,94vw)]'} max-w-none overscroll-contain`}
         onClose={() => onOpenChange?.(false)}
         onClick={(e) => {
           if (e.target === ref.current) {
@@ -77,9 +74,7 @@ export function DossierCard({
           }
         }}
       >
-        <article className="sea-dialog-inner relative isolate overflow-hidden p-5 wrap-anywhere text-[13px] leading-relaxed sm:p-8">
-          <div aria-hidden="true" className="absolute inset-x-0 top-0 -z-10 h-52"
-            style={{ background: 'linear-gradient(155deg, ' + accentSoft + ', transparent 70%)' }} />
+        <article className="sea-dialog-inner relative isolate overflow-clip p-5 wrap-anywhere text-[13px] leading-relaxed sm:p-8">
           <div aria-hidden="true" className="absolute -top-44 -right-16 -z-10 size-80 rounded-full opacity-[.09]"
             style={{ background: 'repeating-radial-gradient(circle, ' + accent + ' 0 1px, transparent 1px 6px)' }} />
           {catMotifs && (
@@ -105,7 +100,7 @@ export function DossierCard({
               </g>
             </svg>
           )}
-          <div className="sticky top-0 z-20 flex justify-end pointer-events-none -mb-9">
+          <div className="sticky top-3 z-20 flex justify-end pointer-events-none -mb-9">
             <button
               type="button"
               aria-label="关闭档案"
@@ -113,7 +108,7 @@ export function DossierCard({
                 closeModalDialog(ref.current);
                 onOpenChange?.(false);
               }}
-              className="pointer-events-auto grid size-9 cursor-pointer place-items-center rounded-full border border-black/8 bg-white/90 shadow-xs transition-colors duration-150 hover:bg-white active:scale-95"
+              className="sb-round pointer-events-auto"
             >
               <X size={16} />
             </button>
@@ -162,8 +157,8 @@ export function DossierCard({
                 catMotifs ? (
                   <dl className="mt-4 grid grid-cols-2 gap-2">
                     {profileFacts.map(({ label, value }, i) => (
-                      <div key={i} className="rounded-2xl border border-white/90 bg-white/78 px-3 py-2 shadow-[0_2px_8px_rgba(98,63,91,0.05)]">
-                        <dt className="text-[11px] text-[var(--text-secondary)]">{label}</dt>
+                      <div key={i} className="sb-card px-3 py-2">
+                        <dt className="text-[11px] text-[var(--sb-sub,var(--text-secondary))]">{label}</dt>
                         <dd className="mt-0.5 text-[13.5px] font-semibold" style={{ color: brandColor }}>{value}</dd>
                       </div>
                     ))}
@@ -171,8 +166,8 @@ export function DossierCard({
                 ) : (
                   <dl className="mt-4 flex flex-wrap gap-1.5">
                     {profileFacts.map(({ label, value }, i) => (
-                      <div key={i} className="flex items-baseline gap-1.5 rounded-2xl bg-white/80 px-2.5 py-1 text-xs">
-                        <dt className="text-[var(--text-secondary)]">{label}</dt>
+                      <div key={i} className="sb-chip flex items-baseline gap-1.5 px-2.5 py-1 text-xs">
+                        <dt className="text-[var(--sb-sub,var(--text-secondary))]">{label}</dt>
                         <dd className="font-medium" style={{ color: brandColor }}>{value}</dd>
                       </div>
                     ))}
@@ -181,7 +176,7 @@ export function DossierCard({
               )}
               {lore && (
                 catMotifs ? (
-                  <p className="font-display-serif mt-4 rounded-2xl bg-white/65 px-4 py-3 text-[14px] leading-[1.9] whitespace-pre-wrap text-[var(--text-primary)] ring-1 ring-black/[0.05]">
+                  <p className="sb-card font-display-serif mt-4 px-4 py-3 text-[14px] leading-[1.9] whitespace-pre-wrap">
                     {lore}
                   </p>
                 ) : (
@@ -193,7 +188,7 @@ export function DossierCard({
                 <section aria-label="社群与音乐" className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
                   {fanGroup && (
                     <button type="button" aria-label={'复制粉丝群号 ' + fanGroup}
-                      className="inline-flex max-w-full cursor-pointer items-center gap-2 rounded-2xl px-3 py-2 transition-transform duration-150 active:scale-[0.97]" style={tint}
+                      className="sb-secondary max-w-full px-3 py-2"
                       onClick={async () => setCopyStatus(await copyToClipboard(fanGroup, ref.current) ? '已复制' : '请手动复制')}>
                       粉丝群 <strong className="font-mono-num select-text">{fanGroup}</strong>
                       {copyStatus === '已复制' ? <Check size={14} className="check-pop" /> : <Copy size={14} />}
@@ -211,7 +206,7 @@ export function DossierCard({
               <h3 className={heading}>本月舰礼</h3>
               <dl className="mt-3 grid gap-3 sm:grid-cols-2">
                 {guardPerks.map(({ tier, items }, i) => (
-                  <div key={i} className="rounded-2xl border border-white bg-white/65 px-4 py-3">
+                  <div key={i} className="sb-card px-4 py-3">
                     <dt className="font-semibold tracking-wide" style={{ color: brandColor }}>{tier}</dt>
                     <dd className="mt-1 text-balance leading-6 whitespace-pre-wrap">{items}</dd>
                   </div>
@@ -222,14 +217,14 @@ export function DossierCard({
           {(bonusTitle || bonusNote || !!bonusItems?.length) && (
             <section className={section}>
               <h3 className={heading}>{bonusTitle || '活动奖励'}</h3>
-              {bonusNote && <p className="mt-1 text-pretty text-xs leading-5 whitespace-pre-wrap text-[var(--text-secondary)]">{bonusNote}</p>}
+              {bonusNote && <p className="mt-1 text-pretty text-xs leading-5 whitespace-pre-wrap text-[var(--sb-sub,var(--text-secondary))]">{bonusNote}</p>}
               {!!bonusItems?.length && (
                 <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
                   {bonusItems.map(({ label, reward }, i) => {
                     const match = /^([1-6])\s*点$/.exec(label);
                     const Die = match && dice[Number(match[1]) - 1];
                     return (
-                      <div key={i} className="rounded-xl px-3 py-2.5" style={{ background: accentSoft }}>
+                      <div key={i} className="sb-card px-3 py-2.5">
                         <dt className="flex items-center gap-1.5 text-xs font-medium" style={{ color: brandColor }}>
                           {Die && <Die size={16} aria-hidden="true" />}{label}
                         </dt>
